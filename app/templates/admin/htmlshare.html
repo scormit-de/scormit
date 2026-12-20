@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}HTML-Share-Konten — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+{# Stufe 6.2 (ADR 0006): Admins schlagen die Zuordnung per E-Mail vor; gültig erst,
+   wenn der HTML-Share-Admin sie dort bestätigt. #}
+<main class="container py-4" style="max-width: 900px;" x-data="htmlshareLinks()" x-init="load()" data-hs="htmlshare-links">
+  <h1 class="h3 mb-3"><i class="bi bi-link-45deg"></i> HTML-Share-Konten</h1>
+  <p class="small text-body-secondary">
+    „Vorschlagen“ schickt die E-Mail-Adresse des Kontos an HTML-Share. Die Verbindung gilt erst, wenn der
+    HTML-Share-Admin sie dort freigibt. Danach kann die Lehrkraft ihre Kurse direkt an HTML-Share senden.
+  </p>
+  <div class="alert alert-warning small" x-show="loaded && !configured" x-cloak>
+    HTML-Share ist noch nicht eingerichtet. Adresse und Partner-Schlüssel trägt der Superadmin unter
+    <a href="/admin/settings">Einstellungen</a> ein.
+  </div>
+  <div class="alert alert-danger py-2" x-show="error" x-cloak x-text="error" role="alert"></div>
+  <div class="mb-3">
+    <label class="visually-hidden" for="hsFilter">Konten filtern</label>
+    <input id="hsFilter" class="form-control" type="search" placeholder="Name oder E-Mail …" x-model="filter">
+  </div>
+  <div class="list-group" x-show="loaded" x-cloak>
+    <template x-for="u in shown()" :key="u.userId">
+      <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3" data-hs="htmlshare-row">
+        <div class="flex-grow-1 min-w-0">
+          <div class="fw-semibold text-truncate" x-text="u.name"></div>
+          <div class="small text-body-secondary text-truncate" x-text="u.email"></div>
+        </div>
+        <span class="badge" :class="badge(u.status)" x-text="label(u.status)"></span>
+        <div class="btn-group btn-group-sm" role="group" :aria-label="'Aktionen für ' + u.name">
+          <button class="btn btn-outline-primary" x-show="!u.status || u.status === 'rejected' || u.status === 'disconnected'"
+                  :disabled="busy || !configured" @click="act('POST', u)">Vorschlagen</button>
+          <button class="btn btn-outline-secondary" x-show="u.status" :disabled="busy || !configured" @click="act('POST', u, '/refresh')">Status prüfen</button>
+          <button class="btn btn-outline-danger" x-show="u.status === 'pending' || u.status === 'confirmed'"
+                  :disabled="busy || !configured" @click="if (confirm('Verbindung von ' + u.name + ' trennen?')) act('DELETE', u)">Trennen</button>
+        </div>
+      </div>
+    </template>
+  </div>
+</main>
+
+<script>
+function htmlshareLinks() {
+  return {
+    users: [], configured: false, loaded: false, busy: false, error: '', filter: '',
+    label(s) { return { pending: 'wartet auf Freigabe', confirmed: 'verbunden', rejected: 'abgelehnt', disconnected: 'getrennt' }[s] || 'nicht verbunden'; },
+    badge(s) { return { pending: 'text-bg-warning', confirmed: 'text-bg-success', rejected: 'text-bg-danger', disconnected: 'text-bg-secondary' }[s] || 'text-bg-light'; },
+    shown() {
+      const f = this.filter.trim().toLowerCase();
+      return f ? this.users.filter((u) => (u.name + ' ' + u.email).toLowerCase().includes(f)) : this.users;
+    },
+    async load() {
+      const r = await fetch('/api/v1/admin/htmlshare/links', { credentials: 'same-origin' });
+      const j = await r.json().catch(() => ({}));
+      this.loaded = true;
+      if (!r.ok) { this.error = j.error?.message || 'Laden fehlgeschlagen.'; return; }
+      this.users = j.data.users; this.configured = j.data.configured;
+    },
+    async act(method, u, suffix = '') {
+      this.busy = true; this.error = '';
+      const r = await HS.fetch('/api/v1/admin/htmlshare/links/' + u.userId + suffix, { method });
+      const j = r.status === 204 ? {} : await r.json().catch(() => ({}));
+      this.busy = false;
+      if (!r.ok) { this.error = j.error?.message || 'Aktion fehlgeschlagen.'; return; }
+      if (r.status === 204) u.status = null; else u.status = j.data.status;
+    },
+  };
+}
+</script>
+{% endblock %}

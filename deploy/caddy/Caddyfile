@@ -1,0 +1,25 @@
+# Caddyfile für Variante A (docker-compose.caddy.yml).
+# Hostname und Mailadresse kommen aus der .env (SCORMIT_HOST, ACME_EMAIL).
+# Caddy holt das Zertifikat selbst und leitet http auf https um.
+{
+	# Leer erlaubt: Let's Encrypt braucht keine Mailadresse.
+	email "{$ACME_EMAIL}"
+}
+
+{$SCORMIT_HOST} {
+	# HSTS: Der Browser merkt sich ein Jahr lang, dass es diese Adresse nur
+	# mit https gibt. Die App setzt ihn auch; Caddy ersetzt ihn durch denselben Wert.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Größte Anfrage. Die App hat eigene, kleinere Grenzen je Art von Datei
+	# (Admin → Einstellungen, Karte „Funktionen“): Bilder 10 MB, Video und
+	# Audio 100 MB, Konto-Sicherung 500 MB. Wer dort mehr erlaubt, hebt den
+	# Wert hier mit an.
+	request_body {
+		max_size 600MB
+	}
+
+	# Host-Header bleibt unverändert; X-Forwarded-For und -Proto setzt Caddy.
+	# Eine Zeitgrenze für lange Uploads hat Caddy von sich aus nicht.
+	reverse_proxy app:8000
+}

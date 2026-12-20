@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/sort.schema.json",
+  "title": "Block sort",
+  "description": "Reihenfolge: Die Einträge stehen hier in der richtigen Reihenfolge; der Player mischt sie (nie in die richtige Reihenfolge). SCORM-Interaktion sequencing. Punkte anteilig je Eintrag an der richtigen Stelle oder nur bei allen richtig.",
+  "x-tracking": "scored",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "points", "scoring"],
+  "properties": {
+    "instruction": { "type": "string", "maxLength": 1000 },
+    "items": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]{1,8}$" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 300 }
+        }
+      }
+    },
+    "points": { "type": "integer", "minimum": 0, "maximum": 100, "default": 1 },
+    "scoring": {
+      "description": "perItem: anteilig je Eintrag an der richtigen Stelle. allOrNothing: nur wenn alle richtig.",
+      "enum": ["perItem", "allOrNothing"],
+      "default": "perItem"
+    },
+    "maxTries": { "type": "integer", "minimum": 0, "maximum": 10, "default": 0 },
+    "showSolution": { "type": "boolean", "default": true },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "correct": { "type": "string", "maxLength": 1000 },
+        "incorrect": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  }
+}

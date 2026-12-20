@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/choice.schema.json",
+  "title": "Block choice",
+  "description": "Single Choice, Multiple Choice oder Wahr/Falsch. SCORM-Interaktion: choice bzw. true-false.",
+  "x-tracking": "scored",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "question", "points"],
+  "properties": {
+    "mode": { "enum": ["single", "multiple", "truefalse"] },
+    "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "image": {
+      "description": "Optionales Bild zur Frage; Alt-Text Pflicht.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["media", "alt"],
+      "properties": {
+        "media": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "alt": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "options": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "correct"],
+        "properties": {
+          "id": {
+            "description": "Kurze, stabile Kennung; geht als Antwort in cmi.interactions (SCORM 1.2: höchstens 255 Zeichen gesamt).",
+            "type": "string",
+            "pattern": "^[a-z0-9]{1,8}$"
+          },
+          "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "correct": { "type": "boolean" },
+          "feedback": { "type": "string", "maxLength": 1000 }
+        }
+      }
+    },
+    "answer": {
+      "description": "Nur bei truefalse: die richtige Antwort.",
+      "type": "boolean"
+    },
+    "shuffle": { "type": "boolean", "default": true },
+    "points": { "type": "integer", "minimum": 0, "maximum": 100, "default": 1 },
+    "maxTries": {
+      "description": "Wie oft die Aufgabe im Player beantwortet werden darf. 0 = unbegrenzt. Gezählt wird der letzte Versuch.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10,
+      "default": 0
+    },
+    "showSolution": {
+      "description": "Nach dem letzten Versuch die richtige Lösung zeigen.",
+      "type": "boolean",
+      "default": true
+    },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "correct": { "type": "string", "maxLength": 1000 },
+        "incorrect": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "mode": { "const": "truefalse" } } },
+      "then": {
+        "required": ["answer"],
+        "not": { "required": ["options"] }
+      },
+      "else": {
+        "required": ["options"],
+        "not": { "required": ["answer"] }
+      }
+    },
+    {
+      "if": { "properties": { "mode": { "const": "single" } } },
+      "then": {
+        "properties": {
+          "options": {
+            "contains": { "properties": { "correct": { "const": true } } },
+            "minContains": 1,
+            "maxContains": 1
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "mode": { "const": "multiple" } } },
+      "then": {
+        "properties": {
+          "options": {
+            "contains": { "properties": { "correct": { "const": true } } },
+            "minContains": 1
+          }
+        }
+      }
+    }
+  ]
+}

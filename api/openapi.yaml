@@ -1,0 +1,1137 @@
+openapi: 3.1.0
+info:
+  title: SCORM-Editor API
+  version: 0.2.0
+  description: |
+    Entwurf vom 2026-11-07. Vertrag zwischen Editor, Skripten und MCP.
+
+    Grundsätze
+    - Alles unter `/api/v1`. UI und API können dasselbe.
+    - Auth: Session-Cookie (Browser) oder `Authorization: Bearer sk_…` mit Scopes, begrenzt durch die Rolle (wie HTML-Share, `docs/api-scopes.md` dort).
+    - Antworthülle wie HTML-Share: Erfolg `{data, meta}`, Fehler `{error: {code, message, field}}`. Meldungen deutsch, laienverständlich.
+    - Kursinhalt ändert sich nur über Operationen (ADR 0003). Ändernde Block-Operationen nehmen `If-Match: "<rev>"`; Kurs- und Lektions-Operationen (ändern, löschen, verschieben) `If-Match: "<revision>"`. Veraltet → 409.
+    - Übernommen aus HTML-Share und hier nur aufgelistet: Setup, Auth, IServ, 2FA, Profil, API-Tokens, Nutzerverwaltung, Audit, OAuth (Tag `übernommen`).
+servers:
+  - url: /api/v1
+security:
+  - session: []
+  - bearer: []
+tags:
+  - name: Kurse
+  - name: Lektionen
+  - name: Blöcke
+  - name: Versionen
+  - name: Mitglieder
+  - name: Medien
+  - name: H5P
+  - name: Vorschau und Export
+  - name: Admin
+  - name: MCP
+  - name: übernommen
+    description: Aus HTML-Share übernommen, Pfade und Verhalten wie dort.
+
+paths:
+  /courses:
+    get:
+      tags: [Kurse]
+      summary: Kurse auflisten, in denen ich Mitglied bin
+      x-scope: courses:read
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Liste ohne Inhalt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CourseListEnvelope" }
+    post:
+      tags: [Kurse]
+      summary: Kurs anlegen (mit einer leeren Lektion)
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, maxLength: 2000 }
+                language: { type: string, default: de }
+      responses:
+        "201":
+          description: Angelegt
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CourseEnvelope" }
+
+  /courses/{courseId}:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    get:
+      tags: [Kurse]
+      summary: Kurs mit Arbeitsstand lesen
+      x-scope: courses:read
+      responses:
+        "200":
+          description: Metadaten und Dokument
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CourseEnvelope" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Kurse]
+      summary: Titel, Beschreibung, Sprache, Einstellungen oder Theme ändern
+      x-scope: courses:write
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, maxLength: 2000 }
+                language: { type: string }
+                settings: { $ref: "../schema/course.schema.json#/$defs/settings" }
+                theme: { $ref: "../schema/course.schema.json#/$defs/theme" }
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [Kurse]
+      summary: In den Papierkorb (Soft-Delete, nur owner)
+      x-scope: courses:write
+      responses:
+        "204": { description: Gelöscht }
+
+  /courses/trash:
+    get:
+      tags: [Kurse]
+      summary: Papierkorb – gelöschte Kurse, die ich besitze, mit dem Tag der endgültigen Löschung
+      x-scope: courses:read
+      responses:
+        "200":
+          description: Liste, zuletzt gelöschte zuerst
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, title, lessonCount, deletedAt, purgeAt]
+                      properties:
+                        id: { type: string, format: uuid }
+                        title: { type: string }
+                        lessonCount: { type: integer }
+                        deletedAt: { type: string, format: date-time }
+                        purgeAt: { type: string, format: date-time, description: "deletedAt + cleanup_soft_delete_days" }
+  /courses/{courseId}/restore:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [Kurse]
+      summary: Kurs aus dem Papierkorb zurückholen (nur owner); Inhalt, Versionen und Mitglieder bleiben
+      x-scope: courses:write
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+        "403": { description: "Nicht Besitzer:in (COURSE_OWNER_REQUIRED)" }
+        "404": { description: Nicht im Papierkorb, schon endgültig gelöscht oder kein Zugriff }
+  /courses/{courseId}/duplicate:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [Kurse]
+      summary: Kurs kopieren (neue IDs, H5P-Inhalte werden mitkopiert, ich werde owner)
+      x-scope: courses:write
+      responses:
+        "201": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/validate:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [Kurse]
+      summary: Arbeitsstand prüfen – Fehler und Hinweise in verständlicher Sprache
+      description: |
+        Über das Schema hinaus: fehlende Medien, nicht freigegebene H5P-Typen, Kontrast der Primärfarbe (WCAG AA),
+        Bestehensgrenze ohne bewertete Blöcke, Lektion ohne sichtbare Blöcke, gateAfter ohne requiresCompletion.
+      x-scope: courses:read
+      responses:
+        "200":
+          description: Ergebnis (auch wenn Fehler gefunden wurden)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      valid: { type: boolean }
+                      problems:
+                        type: array
+                        items: { $ref: "#/components/schemas/Problem" }
+
+  /courses/{courseId}/lessons:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [Lektionen]
+      summary: Lektion anlegen
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                gateAfter: { type: boolean, default: false }
+                position: { $ref: "#/components/schemas/Position" }
+      responses:
+        "201": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/lessons/{lessonId}:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { $ref: "#/components/parameters/lessonId" }
+    patch:
+      tags: [Lektionen]
+      summary: Titel oder Freischalt-Sperre ändern
+      x-scope: courses:write
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                gateAfter: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+    delete:
+      tags: [Lektionen]
+      summary: Lektion samt Blöcken löschen (im Arbeitsstand; ältere Versionen behalten sie)
+      x-scope: courses:write
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/lessons/{lessonId}/move:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { $ref: "#/components/parameters/lessonId" }
+    post:
+      tags: [Lektionen]
+      summary: Lektion verschieben
+      x-scope: courses:write
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [position]
+              properties:
+                position: { $ref: "#/components/schemas/Position" }
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/lessons/{lessonId}/blocks:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { $ref: "#/components/parameters/lessonId" }
+    post:
+      tags: [Blöcke]
+      summary: Block anlegen
+      description: "`data` wird gegen `schema/blocks/<type>.schema.json` geprüft. Fehler kommen als 422 mit Pfad im Feld `field`."
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              additionalProperties: false
+              properties:
+                type: { type: string }
+                data: { type: object }
+                hidden: { type: boolean, default: false }
+                requiresCompletion: { type: boolean, default: false }
+                position: { $ref: "#/components/schemas/Position" }
+      responses:
+        "201": { $ref: "#/components/responses/Block" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /courses/{courseId}/blocks/{blockId}:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { $ref: "#/components/parameters/blockId" }
+    get:
+      tags: [Blöcke]
+      summary: Einen Block lesen
+      x-scope: courses:read
+      responses:
+        "200": { $ref: "#/components/responses/Block" }
+    patch:
+      tags: [Blöcke]
+      summary: Block ändern (data ersetzt die Blockdaten vollständig)
+      x-scope: courses:write
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                data: { type: object }
+                hidden: { type: boolean }
+                requiresCompletion: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Block" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [Blöcke]
+      summary: Block löschen
+      x-scope: courses:write
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/blocks/{blockId}/move:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { $ref: "#/components/parameters/blockId" }
+    post:
+      tags: [Blöcke]
+      summary: Block verschieben, auch in eine andere Lektion
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lessonId, position]
+              properties:
+                lessonId: { type: string, format: uuid }
+                position: { $ref: "#/components/schemas/Position" }
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/blocks/{blockId}/duplicate:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { $ref: "#/components/parameters/blockId" }
+    post:
+      tags: [Blöcke]
+      summary: Block direkt darunter kopieren (H5P-Inhalt bekommt neue contentId)
+      x-scope: courses:write
+      responses:
+        "201": { $ref: "#/components/responses/Block" }
+
+  /block-types:
+    get:
+      tags: [Blöcke]
+      summary: Verfügbare Blocktypen mit JSON Schema
+      x-scope: courses:read
+      responses:
+        "200":
+          description: Liste; ausgeschaltete Typen (z. B. h5p bei h5p_enabled=false) fehlen
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, title, tracking, schema]
+                      properties:
+                        type: { type: string, examples: [choice] }
+                        title: { type: string, examples: [Auswahlfrage] }
+                        tracking: { enum: [seen, scored, xapi] }
+                        schema: { type: object }
+
+  /courses/{courseId}/versions:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    get:
+      tags: [Versionen]
+      summary: Versionsverlauf
+      x-scope: courses:read
+      responses:
+        "200":
+          description: Neueste zuerst, ohne Schnappschuss
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/VersionMeta" } }
+    post:
+      tags: [Versionen]
+      summary: Version speichern (Schnappschuss + Git-Commit im Hintergrund)
+      x-scope: courses:write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/VersionMeta" }
+
+  /courses/{courseId}/versions/{number}:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      tags: [Versionen]
+      summary: Version mit Schnappschuss lesen
+      x-scope: courses:read
+      responses:
+        "200": { description: Version, content: { application/json: { schema: { type: object } } } }
+
+  /courses/{courseId}/versions/{number}/restore:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      tags: [Versionen]
+      summary: Wiederherstellen – sichert erst den Arbeitsstand als Version, dann Schnappschuss in den Arbeitsstand
+      x-scope: courses:write
+      responses:
+        "200": { $ref: "#/components/responses/Course" }
+
+  /courses/{courseId}/members:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    get:
+      tags: [Mitglieder]
+      summary: Mitglieder des Kurses
+      x-scope: courses:read
+      responses:
+        "200": { description: "Liste mit userId, name, email, role" }
+    post:
+      tags: [Mitglieder]
+      summary: Person per E-Mail dazuholen (nur owner; sie braucht ein Konto auf dieser Instanz)
+      description: Bewusst per genauer E-Mail statt Personensuche, damit kein Verzeichnis aller Lehrkräfte entsteht.
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email }
+                role: { enum: [owner, editor, viewer] }
+      responses:
+        "201": { description: Hinzugefügt }
+        "404": { description: Kein aktives Konto mit dieser E-Mail (USER_NOT_FOUND) }
+        "409": { description: Schon Mitglied (ALREADY_MEMBER) }
+  /courses/{courseId}/members/{userId}:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { name: userId, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [Mitglieder]
+      summary: Mitglied hinzufügen oder Rolle ändern (nur owner)
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { enum: [owner, editor, viewer] }
+      responses:
+        "200": { description: Gespeichert }
+        "409": { description: "Letzter owner kann nicht entfernt oder herabgestuft werden (LAST_OWNER)" }
+    delete:
+      tags: [Mitglieder]
+      summary: Mitglied entfernen (owner) oder selbst austreten; letzter owner nicht
+      x-scope: courses:write
+      responses:
+        "204": { description: Entfernt }
+
+  /media:
+    post:
+      tags: [Medien]
+      summary: Medium hochladen (Bild, Video, Audio oder WebVTT-Untertitel)
+      description: |
+        Prüfung am Inhalt, nicht an der Endung. Gleicher Inhalt → gleicher Hash → keine Doppelablage.
+        - Bilder: PNG, JPEG, WebP, GIF, SVG (bereinigt); EXIF wird entfernt. Grenze `media_max_mb`.
+        - Video (MP4, MOV, WebM) und Audio (MP3, M4A, OGG), Stufe 9a: `ffprobe` prüft Container und Codecs;
+          die Datei wird ohne Neukodieren neu verpackt, Metadaten (Ort, Gerät) fallen weg. Grenze `media_av_max_mb`.
+          Mit `convert=true` entsteht ein Umwandel-Auftrag (`job`); danach liefert derselbe Verweis die kleinere Datei.
+          Formate, die nicht alle Browser abspielen (z. B. HEVC), gehen nur mit `convert=true`.
+        - WebVTT (höchstens 2 MB): nur Zeitstempel und Text bleiben.
+      x-scope: media:write
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                convert: { type: boolean, default: false, description: "Nur Video/Audio: im Hintergrund umwandeln" }
+      responses:
+        "201":
+          description: Gespeichert
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      ref: { type: string, examples: ["sha256:9f86…"] }
+                      mime: { type: string }
+                      bytes: { type: integer }
+                      width: { type: integer }
+                      height: { type: integer }
+                      durationMs: { type: integer, description: Video/Audio }
+                      kind: { enum: [video, audio] }
+                      playable: { type: boolean }
+                      estimatedBytes: { type: integer, description: Geschätzte Größe nach dem Umwandeln }
+                      job:
+                        type: object
+                        properties:
+                          id: { type: string, format: uuid }
+                          status: { enum: [queued, running, done, failed] }
+                          progress: { type: integer }
+        "413": { description: Zu groß (MEDIA_TOO_LARGE) }
+        "415": { description: "Typ nicht erlaubt (MEDIA_TYPE) oder nicht überall abspielbar (MEDIA_NOT_PLAYABLE)" }
+        "422": { description: Umwandeln abgeschaltet (MEDIA_CONVERT_DISABLED) }
+  /media/limits:
+    get:
+      tags: [Medien]
+      summary: Grenzen für den Editor (Bildgröße, Video/Audio-Größe, ob Umwandeln angeboten wird)
+      x-scope: courses:read
+      responses:
+        "200": { description: "imageMaxMb, avMaxMb, av, convert" }
+  /media/jobs/{jobId}:
+    parameters:
+      - { name: jobId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Medien]
+      summary: Stand des Umwandelns (nur für die Person, die hochgeladen hat)
+      x-scope: media:write
+      responses:
+        "200": { description: "status, progress, error, ref, result (neues Medium)" }
+        "404": { description: Unbekannt oder fremd }
+  /media/{sha256}:
+    parameters:
+      - { name: sha256, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+    get:
+      tags: [Medien]
+      summary: Medium laden (nur, wenn es in einem meiner Kurse steckt oder von mir hochgeladen wurde)
+      description: Nach dem Umwandeln liefert der alte Verweis die neue Datei. Range-Anfragen werden unterstützt.
+      x-scope: courses:read
+      responses:
+        "200": { description: Datei }
+        "206": { description: Teil der Datei (Range) }
+
+  /h5p/types:
+    get:
+      tags: [H5P]
+      summary: Freigegebene und installierte H5P-Content-Types
+      x-scope: courses:read
+      responses:
+        "200": { description: "Liste mit machineName, Version, Titel, scoreable" }
+  /courses/{courseId}/h5p:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [H5P]
+      summary: ".h5p-Datei importieren → neuer H5P-Inhalt (nur, wenn alle Bibliotheken installiert und freigegeben sind)"
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201": { description: "contentId, library, title – zum Anlegen eines h5p-Blocks" }
+        "422": { description: "Bibliothek fehlt oder nicht freigegeben (H5P_LIBRARY_NOT_ALLOWED)" }
+  /courses/{courseId}/h5p/contents:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [H5P]
+      summary: H5P-Inhalt aus Parametern anlegen (für MCP, F11) – Prüfung gegen semantics.json im H5P-Dienst
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [library, params]
+              properties:
+                library: { type: string, examples: ["H5P.MultiChoice 1.16"] }
+                title: { type: string, maxLength: 255 }
+                params: { type: object, description: "content.json-Parameter des H5P-Typs" }
+      responses:
+        "201": { description: "contentId, library, title" }
+        "422": { description: "Parameter passen nicht zum H5P-Typ (H5P_PARAMS_INVALID) oder Typ nicht freigegeben" }
+  /courses/{courseId}/h5p/contents/{contentId}:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { name: contentId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [H5P]
+      summary: Parameter eines H5P-Inhalts lesen
+      x-scope: courses:read
+      responses:
+        "200": { description: "library, title, params" }
+    put:
+      tags: [H5P]
+      summary: Neue Fassung anlegen (neue contentId, ADR 0002); Blöcke mit der alten ID werden im Arbeitsstand umgestellt
+      x-scope: courses:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [params]
+              properties:
+                title: { type: string, maxLength: 255 }
+                params: { type: object }
+      responses:
+        "201": { description: "neue contentId" }
+        "422": { description: "H5P_PARAMS_INVALID" }
+  /courses/{courseId}/h5p/{contentId}/edit-token:
+    parameters:
+      - { $ref: "#/components/parameters/courseId" }
+      - { name: contentId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [H5P]
+      summary: "Nicht umgesetzt (Stufe 5): Der Proxy prüft stattdessen bei jedem Zugriff die Kursmitgliedschaft; die Editor-Hülle läuft unter /h5p/shell/editor?course=<id>[&contentId=<id>]"
+      deprecated: true
+      x-scope: courses:write
+      x-session-only: true
+      responses:
+        "200": { description: "token, expiresAt" }
+
+  /courses/{courseId}/preview:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    post:
+      tags: [Vorschau und Export]
+      summary: Vorschau-Link für den aktuellen Arbeitsstand (2 Stunden, ADR 0005)
+      x-scope: courses:read
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                runtime: { enum: [none, scorm12, scorm2004], default: scorm2004, description: "Testlaufzeit zeigt, was an HTML-Share gemeldet würde" }
+      responses:
+        "200": { description: "url (relativ, /preview/{token}/), expiresAt, revision. Inhalt bleibt auf diese Revision eingefroren." }
+
+  /courses/{courseId}/exports:
+    parameters: [{ $ref: "#/components/parameters/courseId" }]
+    get:
+      tags: [Vorschau und Export]
+      summary: Die letzten 20 Exporte des Kurses (neueste zuerst) und ob er schon an HTML-Share gesendet wurde
+      x-scope: courses:export
+      responses:
+        "200":
+          description: "htmlshare {sent, pageId}; items wie GET /exports/{jobId}, dazu createdAt und expired (dann downloadUrl null)"
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Vorschau und Export]
+      summary: Export starten (legt automatisch eine Version an)
+      description: >-
+        Ohne `version` wird der Arbeitsstand als neue Version gespeichert. Ist die letzte Version schon genau der
+        Arbeitsstand (gerade gespeichert, nichts geändert), nimmt der Export diese – es entsteht keine zweite.
+      x-scope: courses:export
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format]
+              properties:
+                format: { enum: [scorm12, scorm2004, html] }
+                version: { type: integer, description: "Bestehende Version exportieren statt des Arbeitsstands" }
+      responses:
+        "202":
+          description: Auftrag angenommen
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ExportJob" }
+        "422": { description: "Kurs ungültig – Fehler aus /validate in error.problems (COURSE_INVALID); Format ausgeschaltet (EXPORT_FORMAT_DISABLED)" }
+        "403": { description: "Arbeitsstand exportieren braucht die Rolle editor (legt eine Version an); bestehende Version auch als viewer" }
+  /exports/{jobId}:
+    parameters: [{ name: jobId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Vorschau und Export]
+      summary: Status eines Exports
+      x-scope: courses:export
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ExportJob" }
+  /exports/{jobId}/download:
+    parameters: [{ name: jobId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Vorschau und Export]
+      summary: ZIP herunterladen (7 Tage aufbewahrt)
+      x-scope: courses:export
+      responses:
+        "200": { description: application/zip }
+        "410": { description: Abgelaufen (EXPORT_EXPIRED) }
+
+  /admin/settings:
+    get:
+      tags: [Admin]
+      summary: Instanz-Einstellungen (nur Superadmin; Geheimnisse nur als „hinterlegt ja/nein“)
+      x-scope: settings:admin
+      responses:
+        "200": { description: Einstellungen }
+    patch:
+      tags: [Admin]
+      summary: Einstellungen ändern – genau dieser Endpunkt wird auch von der Admin-UI benutzt
+      x-scope: settings:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsPatch" }
+      responses:
+        "200": { description: "Gespeichert, Audit-Eintrag settings.changed" }
+  /admin/updates:
+    get:
+      tags: [Admin]
+      summary: Laufende Version, mögliche Versionen, Verlauf der Updates (nur Superadmin)
+      description: |
+        Nur mit Browser-Sitzung. Ausnahme vom Grundsatz „UI und API können dasselbe“:
+        Updates gehen weder mit API-Token noch über MCP.
+      security: [{ session: [] }]
+      responses:
+        "200": { description: "Stand; `updater_installed: false`, wenn auf dem Server kein Update-Dienst läuft" }
+        "403": { description: kein Superadmin oder API-Token }
+    post:
+      tags: [Admin]
+      summary: Update auf eine Version starten
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, code]
+              properties:
+                target: { type: string, example: v0.11.1 }
+                code: { type: string, description: frischer Code aus der Authenticator-App }
+      responses:
+        "201": { description: "Auftrag liegt beim Update-Dienst, Audit-Eintrag update.requested" }
+        "401": { description: Code falsch (MFA_CODE_INVALID) }
+        "403": { description: "kein Superadmin, API-Token, oder keine Zwei-Faktor-Anmeldung (UPDATE_NEEDS_2FA)" }
+        "409": { description: "kein Update-Dienst (UPDATER_MISSING), schon ein Update offen (UPDATE_IN_PROGRESS) oder Version gesperrt (UPDATE_TARGET_BLOCKED)" }
+        "422": { description: Version steht nicht zur Wahl (UPDATE_TARGET_UNKNOWN) }
+  /admin/updates/{updateId}:
+    get:
+      tags: [Admin]
+      summary: Stand eines Update-Auftrags mit den letzten Zeilen des Protokolls
+      security: [{ session: [] }]
+      parameters:
+        - { name: updateId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "Auftrag; status queued, running, succeeded, failed, rolled_back oder rejected" }
+        "404": { description: unbekannt }
+  /admin/htmlshare/check:
+    post:
+      tags: [Admin]
+      summary: Verbindung zu HTML-Share prüfen (GET /partner/whoami dort; nur Superadmin)
+      x-scope: settings:admin
+      responses:
+        "200": { description: "name, keyPrefix, expiresAt, actions, scormEnabled" }
+        "409": { description: HTMLSHARE_NOT_CONFIGURED }
+        "502": { description: "HTMLSHARE_PARTNER_KEY_INVALID, HTMLSHARE_UNREACHABLE u. a. mit deutscher Meldung" }
+  /admin/htmlshare/links:
+    get:
+      tags: [Admin]
+      summary: Konten mit Zuordnungsstatus (letzter bekannter Stand)
+      x-scope: users:admin
+      responses:
+        "200": { description: "configured, users[userId, name, email, role, status]" }
+  /admin/htmlshare/links/{userId}:
+    parameters: [{ name: userId, in: path, required: true, schema: { type: integer } }]
+    post:
+      tags: [Admin]
+      summary: Zuordnung vorschlagen (E-Mail des Kontos an HTML-Share); gilt erst nach Freigabe dort
+      x-scope: users:admin
+      responses:
+        "202": { description: "status pending" }
+    delete:
+      tags: [Admin]
+      summary: Zuordnung trennen (auch in HTML-Share)
+      x-scope: users:admin
+      responses:
+        "204": { description: getrennt }
+  /admin/htmlshare/links/{userId}/refresh:
+    parameters: [{ name: userId, in: path, required: true, schema: { type: integer } }]
+    post:
+      tags: [Admin]
+      summary: Status bei HTML-Share abfragen
+      x-scope: users:admin
+      responses:
+        "200": { description: "status pending/confirmed/rejected/disconnected" }
+  /me/htmlshare:
+    get:
+      tags: [übernommen]
+      summary: Eigene Verbindung zu HTML-Share
+      responses:
+        "200": { description: "configured, status, email" }
+    delete:
+      tags: [übernommen]
+      summary: Eigene Verbindung trennen
+      responses:
+        "204": { description: getrennt }
+  /me/backups:
+    get:
+      tags: [Konto-Sicherung]
+      summary: Eigene Sicherungen, Einstellungen (Erinnerung/automatisch), nächster Termin
+      description: Mit Browser-Sitzung ohne Scope; mit Token nur mit backups:write (ADR 0007).
+      x-scope: backups:write
+      responses:
+        "200": { description: "enabled, autoEnabled, maxMb, retentionDays, settings, nextDueAt, lastReadyAt, ownedCourses, items" }
+    post:
+      tags: [Konto-Sicherung]
+      summary: Sicherung anfordern; wird im Hintergrund gebaut (eigene Kurse mit Versionen, Medien, H5P)
+      description: Mit Browser-Sitzung ohne Scope; mit Token nur mit backups:write (ADR 0007).
+      x-scope: backups:write
+      responses:
+        "202": { description: Auftrag angelegt }
+        "409": { description: Es läuft schon eine (BACKUP_RUNNING) }
+        "422": { description: Kein eigener Kurs (BACKUP_EMPTY) }
+        "429": { description: Tagesgrenze erreicht (BACKUP_LIMIT) }
+  /me/backups/settings:
+    put:
+      tags: [Konto-Sicherung]
+      summary: Erinnerung oder automatische Sicherung einstellen
+      description: Mit Browser-Sitzung ohne Scope; mit Token nur mit backups:write (ADR 0007).
+      x-scope: backups:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { enum: ["off", remind, auto] }
+                intervalDays: { enum: [7, 14, 30] }
+      responses:
+        "200": { description: Neuer Stand wie GET }
+  /me/backups/{backupId}/download:
+    parameters: [{ name: backupId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Konto-Sicherung]
+      summary: ZIP herunterladen (nur Eigentümerin, nur Browser-Sitzung; kein Link per Mail)
+      responses:
+        "200": { description: "application/zip" }
+        "404": { description: Unbekannt, fremd oder abgelaufen }
+  /me/backups/{backupId}:
+    parameters: [{ name: backupId, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete:
+      tags: [Konto-Sicherung]
+      summary: Sicherung löschen (nur Browser-Sitzung)
+      responses:
+        "204": { description: gelöscht }
+  /me/backups/import:
+    post:
+      tags: [Konto-Sicherung]
+      summary: ZIP hochladen und prüfen (Probelauf) – schreibt noch nichts (nur Browser-Sitzung)
+      description: |
+        Prüft Pfade, Symlinks, Dateien außerhalb des Manifests, Größe und SHA-256 jeder Datei, Packrate,
+        Formatversion (neuere → BACKUP_VERSION_UNSUPPORTED) und jeden Kurs gegen `schema/`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        "201": { description: "Probelauf: preview mit courses (title, newTitle, versions, lessons), mediaCount, h5pCount, warnings" }
+        "413": { description: Zu groß (BACKUP_TOO_LARGE) }
+        "422": { description: "Ungültig (BACKUP_INVALID) oder neuere Formatversion (BACKUP_VERSION_UNSUPPORTED)" }
+  /me/backups/import/{backupId}/apply:
+    parameters: [{ name: backupId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Konto-Sicherung]
+      summary: Geprüfte Sicherung einspielen – neue Kurse mit neuen IDs, ich bin Besitzer:in, nichts wird überschrieben (nur Browser-Sitzung)
+      responses:
+        "200": { description: "created [{id, title}], skippedMedia, h5pFailed" }
+        "409": { description: Schon eingespielt oder abgelaufen (BACKUP_NOT_READY) }
+  /exports/{jobId}/htmlshare:
+    parameters: [{ name: jobId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Vorschau und Export]
+      summary: Fertigen SCORM-Export an HTML-Share senden – neue Seite oder neue Version (ADR 0006)
+      x-scope: courses:export
+      responses:
+        "201": { description: "pageId, pageVersion, created, manageUrl" }
+        "403": { description: "HTMLSHARE_PARTNER_LINK_PENDING u. a.; viewer darf nicht senden" }
+        "409": { description: "HTMLSHARE_NOT_LINKED, EXPORT_NOT_READY" }
+        "413": { description: "HTMLSHARE_PACKAGE_TOO_LARGE, HTMLSHARE_QUOTA_EXCEEDED" }
+  /admin/h5p/libraries/{machineName}/install:
+    parameters: [{ name: machineName, in: path, required: true, schema: { type: string, examples: [H5P.MultiChoice] } }]
+    post:
+      tags: [Admin]
+      summary: Inhaltstyp samt Abhängigkeiten aus dem H5P-Hub installieren (nur Superadmin, nur Freigabeliste)
+      x-scope: settings:admin
+      responses:
+        "200": { description: installierte Bibliotheken }
+        "422": { description: nicht auf der Freigabeliste (H5P_LIBRARY_NOT_ALLOWED) }
+  /admin/h5p/libraries:
+    get:
+      tags: [Admin]
+      summary: Installierte H5P-Bibliotheken und Updates im Hub
+      x-scope: settings:admin
+      responses:
+        "200": { description: Liste }
+    post:
+      tags: [Admin]
+      summary: Content-Type aus dem H5P-Hub installieren oder aktualisieren
+      x-scope: settings:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [machineName]
+              properties:
+                machineName: { type: string, examples: [H5P.MultiChoice] }
+      responses:
+        "202": { description: Installation läuft }
+
+  /mcp:
+    post:
+      tags: [MCP]
+      summary: MCP-Endpunkt (JSON-RPC über Streamable HTTP), Werkzeuge in docs/mcp-werkzeuge.md
+      description: |
+        Wie HTML-Share ADR 0007 und 0011 (Scormit ADR 0004 und 0007). Nur mit mcp_enabled und api_tokens_enabled.
+        Cookie-Sitzungen → 403, Tokens mit Admin-Scopes → 403. Methoden: initialize, server/discover, ping,
+        tools/list, tools/call; in der Revision 2026-07-28 zusätzlich skills/list, skills/get, resources/list
+        und resources/read für die eingebauten Anleitungen (skill://<name>/SKILL.md).
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: JSON-RPC-Antwort }
+
+  /me:
+    get: { tags: [übernommen], summary: Profil; bei Bearer zusätzlich wirksame Scopes, responses: { "200": { description: Profil } } }
+  /api-tokens:
+    get: { tags: [übernommen], summary: Eigene API-Tokens, responses: { "200": { description: Liste } } }
+    post: { tags: [übernommen], summary: Token anlegen (Klartext einmalig), responses: { "201": { description: Token } } }
+  /admin/users:
+    get: { tags: [übernommen], summary: Nutzer, x-scope: users:admin, responses: { "200": { description: Liste } } }
+    post: { tags: [übernommen], summary: Nutzer einladen, x-scope: users:admin, responses: { "201": { description: Angelegt } } }
+  /admin/audit-log:
+    get: { tags: [übernommen], summary: Audit-Log, x-scope: audit:read, responses: { "200": { description: Liste } } }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: session }
+    bearer: { type: http, scheme: bearer, description: "sk_…-Token mit Scopes" }
+  parameters:
+    courseId: { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+    lessonId: { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
+    blockId: { name: blockId, in: path, required: true, schema: { type: string, format: uuid } }
+    ifMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: 'Revision in Anführungszeichen, z. B. "7". Der Editor schickt sie immer, MCP und Skripte dürfen sie weglassen.'
+      schema: { type: string }
+  headers:
+    ETag:
+      description: Revision des Kurses bzw. Blocks
+      schema: { type: string }
+  schemas:
+    Position:
+      description: Ziel-Index, 0 = oben. Fehlt er, kommt das Element ans Ende.
+      type: integer
+      minimum: 0
+    Meta:
+      type: object
+      properties:
+        version: { const: v1 }
+        timestamp: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              examples: [COURSE_NOT_FOUND, COURSE_READ_ONLY, COURSE_OWNER_REQUIRED, EXPORT_FORMAT_DISABLED, H5P_CONTENT_UNKNOWN, H5P_UNAVAILABLE, H5P_DISABLED, EXPORT_NOT_READY, LAST_LESSON, MEDIA_NOT_FOUND, IF_MATCH_INVALID, BLOCK_CONFLICT, REVISION_CONFLICT, BLOCK_INVALID, BLOCK_TYPE_UNKNOWN, LAST_OWNER, MEDIA_TYPE, MEDIA_TOO_LARGE, MEDIA_NOT_PLAYABLE, MEDIA_WRONG_KIND, MEDIA_CONVERT_DISABLED, H5P_LIBRARY_NOT_ALLOWED, COURSE_INVALID, EXPORT_EXPIRED, SCOPE_DENIED, SESSION_REQUIRED]
+            message: { type: string, examples: ["Diesen Block hat inzwischen jemand anderes geändert. Lade neu und übernimm deine Änderung."] }
+            field: { type: [string, "null"], examples: ["data/options/1/text"] }
+            current: { description: "Bei 409: aktueller Stand des Blocks bzw. die Revision" }
+    Problem:
+      type: object
+      required: [severity, code, message]
+      properties:
+        severity: { enum: [error, warning, info], description: "error verhindert den Export; warning ist eine Empfehlung; info nennt nur eine Einstellung, die man kennen sollte" }
+        code: { type: string, examples: [IMAGE_ALT_MISSING, CONTRAST_LOW, PASSING_SCORE_WITHOUT_SCORED_BLOCKS] }
+        message: { type: string }
+        lessonId: { type: string, format: uuid }
+        blockId: { type: string, format: uuid }
+        field: { type: string }
+    CourseSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        role: { enum: [owner, editor, viewer] }
+        revision: { type: integer }
+        lessonCount: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        latestVersion: { type: [integer, "null"] }
+    CourseListEnvelope:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/CourseSummary" } }
+        meta: { $ref: "#/components/schemas/Meta" }
+    CourseEnvelope:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            role: { enum: [owner, editor, viewer] }
+            course: { $ref: "../schema/course.schema.json" }
+        meta: { $ref: "#/components/schemas/Meta" }
+    VersionMeta:
+      type: object
+      properties:
+        number: { type: integer }
+        note: { type: [string, "null"] }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        source: { enum: [manual, export, restore, mcp] }
+        gitCommit: { type: [string, "null"], description: "leer, solange der Commit aussteht" }
+    ExportJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        format: { enum: [scorm12, scorm2004, html] }
+        status: { enum: [queued, running, done, failed] }
+        version: { type: integer }
+        bytes: { type: [integer, "null"] }
+        downloadUrl: { type: [string, "null"] }
+        error: { type: [string, "null"] }
+        expiresAt: { type: [string, "null"], format: date-time }
+    SettingsPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        instance_name: { type: string }
+        primary_color: { type: string }
+        iserv_enabled: { type: boolean }
+        iserv_url: { type: string, format: uri }
+        iserv_client_id: { type: string }
+        iserv_client_secret: { type: string, writeOnly: true }
+        local_login_enabled: { type: boolean, description: "Break-Glass-Admin bleibt immer lokal anmeldbar" }
+        signup_mode: { enum: [admin_only, invite_link] }
+        admin_2fa_required: { type: boolean }
+        legal_imprint: { type: object, description: TipTap-JSON }
+        legal_privacy: { type: object, description: TipTap-JSON }
+        h5p_enabled: { type: boolean }
+        h5p_allowed_types: { type: array, items: { type: string } }
+        mcp_enabled: { type: boolean }
+        api_tokens_enabled: { type: boolean }
+        git_mirror_enabled: { type: boolean }
+        git_remote_url: { type: [string, "null"] }
+        git_remote_token: { type: string, writeOnly: true }
+        export_formats: { type: array, items: { enum: [scorm12, scorm2004, html] } }
+        media_max_mb: { type: integer, minimum: 1, maximum: 100 }
+  responses:
+    Course:
+      description: Kurs nach der Änderung
+      headers: { ETag: { $ref: "#/components/headers/ETag" } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CourseEnvelope" }
+    Block:
+      description: Block nach der Änderung
+      headers: { ETag: { $ref: "#/components/headers/ETag" } }
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  lessonId: { type: string, format: uuid }
+                  position: { type: integer }
+                  block: { $ref: "../schema/course.schema.json#/$defs/block" }
+                  courseRevision: { type: integer }
+    NotFound:
+      description: Gibt es nicht oder kein Zugriff (bewusst nicht unterschieden)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: Revision veraltet (BLOCK_CONFLICT / REVISION_CONFLICT), mit aktuellem Stand in error.current
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Invalid:
+      description: Daten verletzen das Schema (BLOCK_INVALID), Pfad in error.field
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

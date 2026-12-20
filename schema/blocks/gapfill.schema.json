@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/gapfill.schema.json",
+  "title": "Block gapfill",
+  "description": "Lückentext als Folge von Textstücken und Lücken. Je Lücke eine SCORM-Interaktion fill-in (bzw. choice bei mode=select).",
+  "x-tracking": "scored",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "segments", "points", "scoring"],
+  "properties": {
+    "instruction": { "type": "string", "maxLength": 1000 },
+    "mode": {
+      "description": "type: eintippen. select: aus Liste wählen (handyfreundlicher).",
+      "enum": ["type", "select"],
+      "default": "type"
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "oneOf": [
+          { "type": "string", "minLength": 1, "maxLength": 5000 },
+          { "$ref": "#/$defs/gap" }
+        ]
+      },
+      "contains": { "type": "object" },
+      "minContains": 1,
+      "maxContains": 30
+    },
+    "caseSensitive": { "type": "boolean", "default": false },
+    "trimSpaces": { "type": "boolean", "default": true },
+    "points": {
+      "description": "Punkte für den ganzen Block.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 1
+    },
+    "scoring": {
+      "description": "perGap: Punkte anteilig je richtiger Lücke. allOrNothing: nur wenn alle richtig.",
+      "enum": ["perGap", "allOrNothing"],
+      "default": "perGap"
+    },
+    "maxTries": { "type": "integer", "minimum": 0, "maximum": 10, "default": 0 },
+    "showSolution": { "type": "boolean", "default": true }
+  },
+  "$defs": {
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gap", "answers"],
+      "properties": {
+        "gap": {
+          "description": "Kennung der Lücke, eindeutig im Block.",
+          "type": "string",
+          "pattern": "^[a-z0-9]{1,8}$"
+        },
+        "answers": {
+          "description": "Akzeptierte Antworten; die erste ist die Musterlösung.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "distractors": {
+          "description": "Nur bei mode=select: falsche Auswahlmöglichkeiten.",
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "hint": { "type": "string", "maxLength": 300 }
+      }
+    }
+  }
+}

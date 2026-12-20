@@ -1,0 +1,56 @@
+# Geheimnisse
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# Laufzeitdaten (Volumes bei lokalem Start)
+data/
+uploads/
+exports/
+h5p-data/
+git-mirror/
+
+# Spike (Wegwerf-Code, Stufe 0)
+spike/
+
+# Editor / System
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Lokale Test-Umgebungen
+dev/.env.*
+
+# Editor-Build (entsteht im Docker-Build bzw. mit `npm run build` in editor/)
+app/static/editor/
+editor/test-results/
+editor/playwright-report/
+editor/e2e/.auth/
+app/player_dist/
+
+# Hilfe-Bilder (dev/doku-screenshots.sh)
+dev/.env.doku
+dev/.doku-state.json
+dev/doku-fehler-*.png
+
+# Nachgeladene Bibliotheken (scripts/fetch-vendor.sh)
+app/static/vendor/
+
+# Lokale Werkzeug-Einstellungen
+.claude/
+# Austausch-Ordner mit dem Update-Dienst (Vorgabe ohne UPDATE_QUEUE_HOST_DIR)
+/update-queue/

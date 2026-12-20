@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/text.schema.json",
+  "title": "Block text",
+  "description": "Rich Text als TipTap/ProseMirror-JSON. Nur die hier erlaubten Knoten und Marken; alles andere lehnt der Server ab. Der Player rendert mit einer eigenen Allowlist, ohne innerHTML.",
+  "x-tracking": "seen",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["doc"],
+  "properties": {
+    "doc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "doc" },
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/blockNode" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "blockNode": {
+      "oneOf": [
+        { "$ref": "#/$defs/paragraph" },
+        { "$ref": "#/$defs/heading" },
+        { "$ref": "#/$defs/blockquote" },
+        { "$ref": "#/$defs/bulletList" },
+        { "$ref": "#/$defs/orderedList" }
+      ]
+    },
+    "inlineContent": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "oneOf": [{ "$ref": "#/$defs/textNode" }, { "$ref": "#/$defs/hardBreak" }]
+      }
+    },
+    "paragraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "paragraph" },
+        "content": { "$ref": "#/$defs/inlineContent" }
+      }
+    },
+    "heading": {
+      "description": "Ebene 1 ist der Lektionstitel; im Block nur 2 bis 4.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "attrs", "content"],
+      "properties": {
+        "type": { "const": "heading" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level"],
+          "properties": { "level": { "enum": [2, 3, 4] } }
+        },
+        "content": { "$ref": "#/$defs/inlineContent" }
+      }
+    },
+    "blockquote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "blockquote" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/paragraph" } }
+      }
+    },
+    "bulletList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "bulletList" },
+        "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/listItem" } }
+      }
+    },
+    "orderedList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "orderedList" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "start": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/listItem" } }
+      }
+    },
+    "listItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "listItem" },
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/paragraph" },
+              { "$ref": "#/$defs/bulletList" },
+              { "$ref": "#/$defs/orderedList" }
+            ]
+          }
+        }
+      }
+    },
+    "hardBreak": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "hardBreak" } }
+    },
+    "textNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "marks": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type"],
+                "properties": { "type": { "enum": ["bold", "italic", "underline", "code", "subscript", "superscript"] } }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "attrs"],
+                "properties": {
+                  "type": { "const": "link" },
+                  "attrs": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["href"],
+                    "properties": {
+                      "href": {
+                        "description": "Nur https und mailto. Der Player öffnet Links in neuem Tab mit rel=noopener.",
+                        "type": "string",
+                        "maxLength": 2000,
+                        "pattern": "^(https://|mailto:)"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

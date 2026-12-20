@@ -1,0 +1,20 @@
+{
+  "name": "scormit-h5p-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "H5P-Dienst für Scormit (ADR 0002): nur im internen Netz, Zugriff über die App.",
+  "license": "GPL-3.0-or-later",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@lumieducation/h5p-express": "10.0.5",
+    "@lumieducation/h5p-server": "10.0.4",
+    "express": "4.22.3"
+  }
+}

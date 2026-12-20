@@ -1,0 +1,28 @@
+# Lokale bzw. entfernte Tests (Projektname scormit-test): dev/test.sh
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: scormit
+      POSTGRES_PASSWORD: dev-scormit-pw-not-for-prod
+      POSTGRES_DB: scormit
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scormit"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  test:
+    image: scormit-test:latest
+    build:
+      context: ..
+      dockerfile: dev/Dockerfile.test
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://scormit:dev-scormit-pw-not-for-prod@db:5432/scormit
+      APP_SECRET: test-secret-0123456789abcdef0123456789abcdef
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    entrypoint: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]

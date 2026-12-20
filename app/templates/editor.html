@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Kurse — {{ app_name }}{% endblock %}
+{% block head_extra %}
+{% if editor %}{% for css in editor.css %}<link rel="stylesheet" href="{{ css }}">
+{% endfor %}<script type="module" src="{{ editor.js }}"></script>{% endif %}
+{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+{# Kursliste und Editor sind die React-PWA aus editor/ (Stufe 2b). Navigation,
+   Banner und Hinweise bleiben Serverseite wie in HTML-Share. #}
+{% if user.is_credentialless %}
+<div class="container pt-3">
+  <div class="alert alert-warning d-flex align-items-center gap-2 py-2 mb-0" role="alert">
+    <i class="bi bi-exclamation-triangle"></i>
+    <div class="flex-grow-1 small">
+      <strong>Noch keine Zugangsdaten.</strong>
+      Ohne E-Mail und Passwort kommst du nach dieser Sitzung nicht wieder in dein Konto.
+    </div>
+    <a class="btn btn-sm btn-warning" href="/profil#zugangsdaten">Jetzt nachtragen</a>
+  </div>
+</div>
+{% endif %}
+
+<main id="editor-root" data-hs="editor-root" class="flex-grow-1">
+  {% if not editor %}
+  <div class="container py-4">
+    <div class="alert alert-secondary" role="note">
+      Der Editor ist in diesem Abbild nicht gebaut (<code>npm run build</code> in <code>editor/</code>).
+    </div>
+  </div>
+  {% else %}
+  <noscript><div class="container py-4"><div class="alert alert-warning">Der Editor braucht JavaScript.</div></div></noscript>
+  {% endif %}
+</main>
+{% endblock %}

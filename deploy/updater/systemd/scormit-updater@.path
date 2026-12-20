@@ -1,0 +1,10 @@
+# Startet den Update-Dienst, sobald die App einen Auftrag hinterlegt.
+[Unit]
+Description=Scormit %i: Auftrag aus dem Admin-Bereich
+
+[Path]
+PathExists=/var/lib/scormit-updater/%i/queue/request.json
+Unit=scormit-updater@%i.service
+
+[Install]
+WantedBy=paths.target

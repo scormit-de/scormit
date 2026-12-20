@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "id": "6b1f8a3e-2c4d-4e5f-9a1b-0c2d3e4f5a6b",
+  "revision": 7,
+  "title": "Die Zelle – Grundbaustein des Lebens",
+  "description": "Kurze Einheit für Klasse 5/6: Aufbau der Pflanzen- und Tierzelle.",
+  "language": "de",
+  "settings": {
+    "navigation": "sequential",
+    "completion": "allLessons",
+    "passingScore": 60
+  },
+  "theme": {
+    "primaryColor": "#2e7d32",
+    "font": "atkinson-hyperlegible"
+  },
+  "lessons": [
+    {
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "title": "Was ist eine Zelle?",
+      "gateAfter": true,
+      "blocks": [
+        {
+          "id": "b1000000-0000-4000-8000-000000000001",
+          "type": "text",
+          "rev": 3,
+          "data": {
+            "doc": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "heading",
+                  "attrs": { "level": 2 },
+                  "content": [{ "type": "text", "text": "Alles Lebendige besteht aus Zellen" }]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    { "type": "text", "text": "Eine Zelle ist der " },
+                    { "type": "text", "text": "kleinste Baustein", "marks": [{ "type": "bold" }] },
+                    { "type": "text", "text": " eines Lebewesens. Mehr dazu bei " },
+                    {
+                      "type": "text",
+                      "text": "Planet Schule",
+                      "marks": [{ "type": "link", "attrs": { "href": "https://www.planet-schule.de" } }]
+                    },
+                    { "type": "text", "text": "." }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Zellmembran" }] }] },
+                    { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Zellkern" }] }] },
+                    { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Zellplasma" }] }] }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000002",
+          "type": "image",
+          "rev": 1,
+          "data": {
+            "media": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "decorative": false,
+            "alt": "Schemazeichnung einer Pflanzenzelle mit beschrifteter Zellwand, Zellkern und Vakuole",
+            "caption": "Pflanzenzelle im Schema",
+            "credit": "Eigene Zeichnung, CC BY 4.0",
+            "width": "wide"
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000003",
+          "type": "choice",
+          "rev": 2,
+          "requiresCompletion": true,
+          "data": {
+            "mode": "single",
+            "question": "Welcher Teil steuert die Zelle?",
+            "options": [
+              { "id": "a", "text": "Zellkern", "correct": true, "feedback": "Genau, hier liegt die Erbinformation." },
+              { "id": "b", "text": "Zellwand", "correct": false },
+              { "id": "c", "text": "Vakuole", "correct": false }
+            ],
+            "shuffle": true,
+            "points": 2,
+            "maxTries": 2
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000004",
+          "type": "choice",
+          "rev": 1,
+          "requiresCompletion": true,
+          "data": {
+            "mode": "truefalse",
+            "question": "Tierzellen haben eine Zellwand.",
+            "answer": false,
+            "points": 1
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000010",
+          "type": "math",
+          "rev": 1,
+          "data": {
+            "latex": "d \\approx 10\\,\\mu\\text{m}",
+            "alt": "Durchmesser ungefähr 10 Mikrometer",
+            "caption": "Typische Größe einer Tierzelle"
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000011",
+          "type": "media",
+          "rev": 1,
+          "data": {
+            "kind": "video",
+            "media": "sha256:4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+            "title": "Zellen unter dem Mikroskop",
+            "tracks": [
+              { "media": "sha256:ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d", "lang": "de", "label": "Deutsch" }
+            ],
+            "transcript": "Unter dem Mikroskop sieht man viele kleine Zellen.\n\nJede ist etwa $10\\,\\mu\\text{m}$ groß."
+          }
+        }
+      ]
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "title": "Pflanzen- und Tierzelle",
+      "blocks": [
+        {
+          "id": "b1000000-0000-4000-8000-000000000005",
+          "type": "gapfill",
+          "rev": 1,
+          "requiresCompletion": true,
+          "data": {
+            "instruction": "Ergänze die Lücken.",
+            "mode": "select",
+            "segments": [
+              "Nur Pflanzenzellen haben ",
+              { "gap": "g1", "answers": ["Chloroplasten"], "distractors": ["Zellkerne", "Zellmembranen"] },
+              ". Darin findet die ",
+              { "gap": "g2", "answers": ["Fotosynthese", "Photosynthese"], "distractors": ["Verdauung"] },
+              " statt."
+            ],
+            "points": 2,
+            "scoring": "perGap"
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000006",
+          "type": "h5p",
+          "rev": 4,
+          "requiresCompletion": true,
+          "data": {
+            "contentId": "1730968841123",
+            "library": "H5P.DragQuestion 1.14",
+            "title": "Beschrifte die Zelle",
+            "points": 5,
+            "completion": "xapi"
+          }
+        },
+        {
+          "id": "b1000000-0000-4000-8000-000000000007",
+          "type": "text",
+          "rev": 1,
+          "hidden": true,
+          "data": {
+            "doc": {
+              "type": "doc",
+              "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Notiz: Mikroskop-Video ergänzen." }] }]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

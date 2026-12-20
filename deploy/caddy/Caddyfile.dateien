@@ -1,0 +1,19 @@
+# Caddyfile für Variante C (docker-compose.tls-dateien.yml): eigene
+# Zertifikatsdateien statt Let's Encrypt. Hostname aus der .env (SCORMIT_HOST).
+# Caddy leitet http weiter auf https um, holt aber kein Zertifikat.
+
+{$SCORMIT_HOST} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+
+	# HSTS: Der Browser merkt sich ein Jahr lang, dass es diese Adresse nur
+	# mit https gibt. Die App setzt ihn auch; Caddy ersetzt ihn durch denselben Wert.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Größte Anfrage, siehe deploy/caddy/Caddyfile.
+	request_body {
+		max_size 600MB
+	}
+
+	# Host-Header bleibt unverändert; X-Forwarded-For und -Proto setzt Caddy.
+	reverse_proxy app:8000
+}

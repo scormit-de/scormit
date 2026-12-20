@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}{{ app_name }}{% endblock %}</title>
+<meta name="theme-color" content="{{ theme_color }}">
+
+{# PWA + iOS-Touch #}
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ app_name }}">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="/branding/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/branding/icon-192.png">
+{# iOS-Splash-Screens — Safari nutzt das jeweils passendste je nach Gerät.
+   Ohne diese Tags zeigt iOS einen weißen Bildschirm beim PWA-Launch. #}
+<link rel="apple-touch-startup-image" href="/branding/icon-512.png"
+      media="(device-width: 1024px) and (device-height: 1366px) and (orientation: landscape)"> {# iPad Pro 12.9 #}
+<link rel="apple-touch-startup-image" href="/branding/icon-512.png"
+      media="(device-width: 834px) and (device-height: 1194px) and (orientation: landscape)">  {# iPad Pro 11 #}
+<link rel="apple-touch-startup-image" href="/branding/icon-512.png"
+      media="(device-width: 820px) and (device-height: 1180px) and (orientation: landscape)">  {# iPad Air 5 #}
+<link rel="apple-touch-startup-image" href="/branding/icon-512.png"
+      media="(device-width: 768px) and (device-height: 1024px) and (orientation: landscape)">  {# iPad 10.2/9.7 #}
+<link rel="apple-touch-startup-image" href="/branding/icon-512.png">
+
+{# Statisch eingebundenes Vendor-Bundle, befüllt durch scripts/fetch-vendor.sh. #}
+{# Alpine-Cloak inline, damit ein CSS-Cache-Miss nichts kaputt macht. #}
+<style>[x-cloak]{display:none !important;}</style>
+
+<link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="/static/vendor/bootstrap-icons/bootstrap-icons.css">
+<link rel="stylesheet" href="/static/css/homelab.css">
+<link rel="stylesheet" href="/static/css/homelab-ios.css">
+
+{# Reihenfolge ist relevant: app.js muss VOR alpine.js geladen sein, sonst ist
+   `window.HS` undefined, wenn Alpines `x-init` als erstes `HS.fetch(...)` ruft. #}
+<script src="/static/js/app.js" defer></script>
+<script src="/static/vendor/bootstrap/bootstrap.bundle.min.js" defer></script>
+<script src="/static/vendor/htmx/htmx.min.js" defer></script>
+<script src="/static/vendor/alpine/alpine.min.js" defer></script>
+<script src="/static/js/homelab-touch.js" defer></script>
+
+<script>
+  // Theme aus DB/localStorage/OS — vor Stylesheet-Apply
+  (function () {
+    const server = {{ (user.theme_pref if user is defined and user else None) | tojson }};
+    let theme = server || null;
+    if (!theme) try { theme = localStorage.getItem('hl-theme'); } catch (e) {}
+    if (!theme) theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-bs-theme', theme);
+  })();
+</script>
+
+{% block head_extra %}{% endblock %}
+</head>
+<body class="d-flex flex-column min-vh-100">
+
+{% if maintenance_banner_active %}
+<div class="alert alert-warning mb-0 rounded-0 text-center py-2 small" role="alert">
+  <i class="bi bi-tools"></i>
+  <strong>Wartungs-Hinweis:</strong> {{ maintenance_banner_text }}
+</div>
+{% endif %}
+
+{% block body %}{% endblock %}
+
+{% if terms_modal_required %}
+  {% include "_terms_modal.html" %}
+{% endif %}
+
+<script>
+  // CSRF-Token aus Cookie in jeden htmx-Request injizieren
+  document.body.addEventListener('htmx:configRequest', function (evt) {
+    const m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+    if (m) evt.detail.headers['X-CSRF-Token'] = decodeURIComponent(m[1]);
+  });
+</script>
+
+</body>
+</html>

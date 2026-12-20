@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/math.schema.json",
+  "title": "Block math",
+  "description": "Abgesetzte Formel in LaTeX, gesetzt mit KaTeX (ohne \\href, \\url, \\includegraphics und \\html…-Befehle). Formeln mitten im Text schreibt man in anderen Blöcken als $…$; \\$ ist ein Dollarzeichen.",
+  "x-tracking": "seen",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["latex"],
+  "properties": {
+    "latex": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "alt": {
+      "description": "Sprechtext für Screenreader, z. B. „a Quadrat plus b Quadrat gleich c Quadrat“. Ohne Angabe lesen Screenreader die MathML-Fassung.",
+      "type": "string",
+      "maxLength": 500
+    },
+    "caption": { "type": "string", "maxLength": 500 }
+  }
+}

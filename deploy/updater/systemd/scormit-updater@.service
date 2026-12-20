@@ -1,0 +1,17 @@
+[Unit]
+Description=Scormit %i: Auftrag ausführen (deploy.sh)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=scormupd
+Group=scormupd
+ExecStart=/usr/local/bin/scormit-updater %i run
+TimeoutStartSec=45min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/scormit-updater
+# Stack- und Sicherungsverzeichnis kommen per Drop-in von install.sh dazu.

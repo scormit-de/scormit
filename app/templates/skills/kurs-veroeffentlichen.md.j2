@@ -1,0 +1,49 @@
+# Kurs veröffentlichen
+
+Ziel: Einen fertigen Kurs als Version festhalten, exportieren und dorthin
+bringen, wo Schüler:innen ihn bearbeiten. {{ app_name }} selbst spielt keine
+Kurse für Schüler:innen ab.
+
+## Ablauf
+1. `validate_course`. Mit Fehlern läuft kein Export: erst beheben.
+2. `preview_url` an die Lehrkraft, falls sie den letzten Stand noch nicht
+   gesehen hat.
+3. `export_scorm` mit `format`:
+   - `scorm2004` – Standard für neuere Lernplattformen und HTML-Share
+   - `scorm12` – für ältere Lernplattformen
+   - `html` – zum Öffnen ohne Lernplattform, ohne Ergebnisse
+   Ohne `version` speichert der Export den Arbeitsstand selbst als Version
+   (oder nimmt die letzte, wenn seither nichts geändert wurde).
+4. `get_export_status` abfragen, bis `status` `done` ist (oder `failed`: dann
+   die Meldung an die Lehrkraft geben). Nicht öfter als alle paar Sekunden.
+5. Der Download-Link funktioniert nur für die angemeldete Lehrkraft im
+   Browser. Du kannst das Paket nicht herunterladen.
+{% if htmlshare %}
+## An HTML-Share senden
+Diese Instanz ist mit HTML-Share verbunden. Dort wird der Kurs verteilt,
+abgespielt und ausgewertet.
+
+1. `htmlshare_status`: Ist das Konto der Lehrkraft verbunden (`confirmed`)?
+   Wenn nicht, sag ihr, was fehlt – die Zuordnung legt die Administration an,
+   bestätigt wird sie in HTML-Share.
+2. `send_to_htmlshare` mit der `exportId` eines fertigen SCORM-Exports
+   (`scorm12` oder `scorm2004`, nicht `html`).
+3. Beim ersten Mal entsteht in HTML-Share eine neue Seite, danach jedes Mal
+   eine neue Version derselben Seite. Der Link für Schüler:innen bleibt gleich.
+4. Freigabe und Ergebnisse verwaltet die Lehrkraft in HTML-Share. Das kannst
+   du von hier aus nicht.
+
+Sende nur, wenn die Lehrkraft es ausdrücklich will: Eine neue Version ersetzt
+in HTML-Share das, was Schüler:innen gerade sehen.
+{% else %}
+## Weitergeben
+Diese Instanz ist nicht mit HTML-Share verbunden. Die Lehrkraft lädt das Paket
+im Browser herunter (Editor → Export) und lädt es in ihre Lernplattform.
+{% endif %}
+## Grenzen
+- Den Arbeitsstand exportieren und senden dürfen Besitzer:innen und
+  Mitautor:innen (`owner`, `editor`). Leser:innen (`viewer`) können nur eine
+  gespeicherte Version exportieren (`version` angeben).
+- Exporte verfallen nach einiger Zeit (`EXPORT_NOT_READY`): dann neu
+  exportieren. `list_exports` zeigt, welche es gibt und ob der Kurs schon
+  einmal an HTML-Share gesendet wurde.

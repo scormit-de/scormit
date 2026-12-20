@@ -1,0 +1,209 @@
+#!/bin/sh
+# Update-Dienst für eine Scormit-Instanz.
+#
+#   scormit-updater <instanz> refresh   # Liste der möglichen Versionen schreiben
+#   scormit-updater <instanz> run       # Auftrag der App (request.json) ausführen
+#   scormit-updater <instanz> auto      # nur mit AUTO_UPDATE=1: neueste Version
+#
+# Die App schreibt nur request.json mit einer Zielversion. Was davon zählt, ist
+# allein der Tag-Name; ob er ausgerollt wird, entscheidet dieser Dienst (neuer,
+# auf main, Kanal, Sperre, Zwischenstopp) – und danach noch einmal deploy.sh.
+#
+# Läuft als eigener Benutzer (scormupd) aus systemd; braucht git, jq, curl,
+# flock, docker. Kanal und Sperre stehen in der .env der Instanz
+# (UPDATE_CHANNEL, PINNED_VERSION), dieselben Werte liest deploy.sh.
+set -eu
+
+LIB_DIR=${SCORMIT_UPDATER_LIB:-/usr/local/lib/scormit-updater}
+. "$LIB_DIR/lib-versions.sh"
+
+INSTANCE=${1:-}
+CMD=${2:-}
+case "$INSTANCE" in
+    ''|*[!a-z0-9_-]*) echo "Aufruf: scormit-updater <instanz> refresh|run|auto" >&2; exit 2 ;;
+esac
+
+CONF=${SCORMIT_UPDATER_CONF:-/etc/scormit-updater/$INSTANCE.conf}
+[ -r "$CONF" ] || { echo "Keine Konfiguration $CONF" >&2; exit 2; }
+STACK_DIR=""
+STATE_DIR=/var/lib/scormit-updater/$INSTANCE
+QUEUE_DIR=""
+AUTO_UPDATE=0
+# shellcheck disable=SC1090
+. "$CONF"
+[ -n "$STACK_DIR" ] && [ -d "$STACK_DIR/.git" ] || { echo "STACK_DIR in $CONF fehlt oder ist kein Checkout" >&2; exit 2; }
+QUEUE_DIR=${QUEUE_DIR:-$STATE_DIR/queue}
+mkdir -p "$STATE_DIR/requests" "$STATE_DIR/logs"
+
+stack_env() { grep -E "^$1=" "$STACK_DIR/.env" 2>/dev/null | tail -n1 | cut -d= -f2- ; }
+CHANNEL=$(stack_env UPDATE_CHANNEL); CHANNEL=${CHANNEL:-stable}
+PINNED=$(stack_env PINNED_VERSION)
+
+now_iso() { date -u +%Y-%m-%dT%H:%M:%S+00:00; }
+
+# atomic_write <ziel> (Inhalt von stdin), lesbar für die App
+atomic_write() {
+    tmp="$1.tmp.$$"
+    cat > "$tmp"
+    chmod 0664 "$tmp"
+    mv -f "$tmp" "$1"
+}
+
+# --- Liste der möglichen Versionen ------------------------------------------
+
+refresh() {
+    cd "$STACK_DIR"
+    git fetch --quiet --tags --force --prune --prune-tags origin
+    head=$(git rev-parse HEAD)
+    current=$(current_tag)
+    entries="$STATE_DIR/releases.ndjson.$$"
+    : > "$entries"
+    notes_src="$STATE_DIR/changelog.$$"
+    git tag -l 'v*' | while IFS= read -r t; do
+        is_tag "$t" || continue
+        printf '%s %s\n' "$(vkey "$t")" "$t"
+    done | sort -r | cut -d' ' -f2 | while IFS= read -r t; do
+        c=$(git rev-parse "$t^{commit}")
+        [ "$c" != "$head" ] || continue
+        # Nur neuere Stände: Das Ziel muss den laufenden enthalten.
+        git merge-base --is-ancestor "$head" "$c" || continue
+        git merge-base --is-ancestor "$c" origin/main || continue
+        if [ -n "$current" ] && ! vgt "$t" "$current"; then continue; fi
+        if [ "$CHANNEL" != rc ] && is_rc "$t"; then continue; fi
+
+        allowed=true
+        blocked=""
+        mf=$(min_from_of "$t")
+        if [ -n "$PINNED" ] && [ "$t" != "$PINNED" ]; then
+            allowed=false; blocked=pinned
+        elif [ -n "$mf" ] && { [ -z "$current" ] || ! vge "$current" "v${mf#v}"; }; then
+            allowed=false; blocked="step_required:v${mf#v}"
+        fi
+        if is_rc "$t"; then section=Unreleased; pre=true; else section=${t#v}; pre=false; fi
+        notes=""
+        if git show "$t:CHANGELOG.md" > "$notes_src" 2>/dev/null; then
+            notes=$(sh "$LIB_DIR/changelog-section.sh" "$section" "$notes_src" 2>/dev/null | head -c 20000 || true)
+        fi
+        date=$(git for-each-ref --format='%(creatordate:iso-strict)' "refs/tags/$t")
+        jq -cn --arg tag "$t" --arg version "${t#v}" --arg date "$date" \
+            --argjson prerelease "$pre" --arg min_from "${mf:+v${mf#v}}" \
+            --argjson allowed "$allowed" --arg blocked "$blocked" --arg notes "$notes" \
+            '{tag: $tag, version: $version, date: $date, prerelease: $prerelease,
+              min_from: (if $min_from == "" then null else $min_from end),
+              allowed: $allowed,
+              blocked_reason: (if $blocked == "" then null else $blocked end),
+              notes: $notes}' >> "$entries"
+    done
+    rm -f "$notes_src"
+    jq -s --arg instance "$INSTANCE" --arg channel "$CHANNEL" --arg pinned "$PINNED" \
+        --arg current "$current" --arg now "$(now_iso)" \
+        '{format: 1, instance: $instance, channel: $channel,
+          pinned: (if $pinned == "" then null else $pinned end),
+          current: (if $current == "" then null else $current end),
+          generated_at: $now, releases: .}' "$entries" | atomic_write "$QUEUE_DIR/releases.json"
+    rm -f "$entries"
+}
+
+# --- Rückmeldung an die App --------------------------------------------------
+
+# status <request_id> <state> <step> <message> [<from> <to> <backup> <log>]
+status() {
+    tail_text=""
+    if [ -n "${8:-}" ] && [ -f "$8" ]; then
+        tail_text=$(tail -n 40 "$8" | cut -c1-300)
+    fi
+    jq -n --arg rid "$1" --arg state "$2" --arg step "$3" --arg msg "$4" \
+        --arg from "${5:-}" --arg to "${6:-}" --arg backup "${7:-}" \
+        --arg now "$(now_iso)" --arg log "$tail_text" \
+        '{format: 1, request_id: $rid, state: $state, step: $step, message: $msg,
+          from: (if $from == "" or $from == "none" then null else $from end),
+          to: (if $to == "" or $to == "none" then null else $to end),
+          backup: (if $backup == "" or $backup == "(keine)" then null else $backup end),
+          updated_at: $now, log_tail: $log}' | atomic_write "$QUEUE_DIR/status.json"
+}
+
+# --- Auftrag ausführen -------------------------------------------------------
+
+# execute <request_id> <target>
+execute() {
+    rid="$1"; target="$2"
+    current=$(cd "$STACK_DIR" && current_tag)
+    refresh
+    entry=$(jq -c --arg t "$target" '.releases[] | select(.tag == $t)' "$QUEUE_DIR/releases.json")
+    if [ -z "$entry" ]; then
+        status "$rid" rejected check "$target ist für diese Instanz nicht verfügbar (neuer, auf main, Kanal)." "$current" "$target"
+        return 0
+    fi
+    if [ "$(printf '%s' "$entry" | jq -r .allowed)" != true ]; then
+        reason=$(printf '%s' "$entry" | jq -r .blocked_reason)
+        case "$reason" in
+            pinned) msg="Diese Instanz ist auf $PINNED festgesetzt." ;;
+            step_required:*) msg="Zwischenstopp nötig: erst ${reason#step_required:}." ;;
+            *) msg="$target ist gesperrt ($reason)." ;;
+        esac
+        status "$rid" rejected check "$msg" "$current" "$target"
+        return 0
+    fi
+
+    logf="$STATE_DIR/logs/$(date -u +%Y%m%d-%H%M%S)-$rid.log"
+    status "$rid" running deploy "Update auf $target läuft (Sicherung, Bauen, Start)." "$current" "$target"
+    set +e
+    (cd "$STACK_DIR" && sh scripts/deploy.sh "$target") > "$logf" 2>&1
+    rc=$?
+    set -e
+    line=$(grep '^\[deploy\] RESULT ' "$logf" | tail -n 1 || true)
+    from=$(printf '%s' "$line" | sed -n 's/.* from=\([^ ]*\).*/\1/p')
+    backup=$(printf '%s' "$line" | sed -n 's/.* backup=\(.*\) message=.*/\1/p')
+    msg=$(printf '%s' "$line" | sed -n 's/.* message=//p')
+    case "$rc" in
+        0) state=succeeded ;;
+        2) state=rejected ;;
+        3) state=rolled_back ;;
+        *) state=failed ;;
+    esac
+    [ -n "$msg" ] || msg="deploy.sh endete mit Code $rc."
+    status "$rid" "$state" done "$msg" "${from:-$current}" "$target" "$backup" "$logf"
+    refresh || true
+}
+
+run_request() {
+    req="$QUEUE_DIR/request.json"
+    [ -f "$req" ] || return 0
+    taken="$STATE_DIR/requests/$(date -u +%Y%m%d-%H%M%S)-$$.json"
+    mv -f "$req" "$taken" || return 0
+    rid=$(jq -r '.request_id // empty' "$taken" 2>/dev/null || true)
+    target=$(jq -r '.target // empty' "$taken" 2>/dev/null || true)
+    if ! printf '%s\n' "$rid" | grep -Eq '^(auto-)?[0-9A-Za-z-]{8,64}$'; then
+        status "" rejected check "Auftrag ohne gültige Kennung verworfen."
+        return 0
+    fi
+    if ! is_tag "$target"; then
+        status "$rid" rejected check "Zielversion hat nicht die Form vX.Y.Z oder vX.Y.Z-rcN."
+        return 0
+    fi
+    execute "$rid" "$target"
+}
+
+with_lock() {
+    exec 9> "$STATE_DIR/lock"
+    if ! flock -n 9; then
+        echo "Ein anderer Lauf ist aktiv." >&2
+        exit 0
+    fi
+    "$@"
+}
+
+case "$CMD" in
+    refresh) with_lock refresh ;;
+    run) with_lock run_request ;;
+    auto)
+        [ "$AUTO_UPDATE" = 1 ] || { echo "AUTO_UPDATE ist aus." >&2; exit 0; }
+        auto_run() {
+            refresh
+            target=$(jq -r '[.releases[] | select(.allowed)][0].tag // empty' "$QUEUE_DIR/releases.json")
+            [ -n "$target" ] || return 0
+            execute "auto-$(date -u +%Y%m%d%H%M%S)" "$target"
+        }
+        with_lock auto_run ;;
+    *) echo "Aufruf: scormit-updater <instanz> refresh|run|auto" >&2; exit 2 ;;
+esac

@@ -1,0 +1,111 @@
+/* Editor-Ergänzungen zu Bootstrap + homelab.css. Mobile first (375 px), Tippflächen ≥ 44 px. */
+
+.min-w-0 { min-width: 0; }
+
+.sc-handle,
+.sc-icon-btn {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  color: var(--bs-secondary-color);
+  border: 0;
+}
+.sc-handle {
+  cursor: grab;
+  touch-action: none; /* Ziehen per Finger statt Scrollen, nur am Griff */
+}
+.sc-handle:active { cursor: grabbing; }
+
+.sc-block-main {
+  min-height: 44px;
+  border: 0;
+  padding-left: 0.25rem;
+}
+.sc-block.sc-hidden .sc-block-main { opacity: 0.6; }
+.sc-thumb {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  flex: 0 0 40px;
+}
+.sc-dragging {
+  position: relative;
+  z-index: 10;
+  box-shadow: var(--bs-box-shadow);
+  opacity: 0.9;
+}
+.sc-highlight {
+  outline: 3px solid var(--bs-warning);
+  outline-offset: -3px;
+  transition: outline-color 0.3s;
+}
+
+/* --- Bottom-Sheet ---------------------------------------------------------- */
+dialog.sc-sheet {
+  border: 0;
+  padding: 0;
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 85vh;
+  border-radius: 1rem 1rem 0 0;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  box-shadow: var(--bs-box-shadow-lg);
+}
+dialog.sc-sheet.sc-sheet-full { height: 92vh; max-height: 92vh; }
+dialog.sc-sheet::backdrop { background: rgb(0 0 0 / 0.45); }
+.sc-sheet-body { display: flex; flex-direction: column; max-height: inherit; height: 100%; }
+.sc-sheet-content { overflow-y: auto; flex: 1 1 auto; overscroll-behavior: contain; }
+.sc-sheet-footer { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important; }
+.sc-sheet-grip {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bs-border-color);
+  margin: 0.5rem auto 0.25rem;
+}
+@media (min-width: 768px) {
+  dialog.sc-sheet {
+    margin: auto;
+    max-width: 640px;
+    border-radius: 0.75rem;
+  }
+  dialog.sc-sheet.sc-sheet-full { height: 85vh; }
+  .sc-sheet-grip { display: none; }
+}
+
+/* --- Text-Editor ----------------------------------------------------------- */
+.sc-tool { min-width: 40px; min-height: 40px; }
+.sc-prose {
+  min-height: 10rem;
+  height: auto;
+  line-height: 1.5;
+}
+.sc-prose:focus { outline: none; }
+.sc-prose p { margin-bottom: 0.5rem; }
+.sc-prose h2 { font-size: 1.35rem; }
+.sc-prose h3 { font-size: 1.15rem; }
+.sc-prose h4 { font-size: 1rem; font-weight: 600; }
+.sc-prose blockquote {
+  border-left: 3px solid var(--bs-border-color);
+  padding-left: 0.75rem;
+  color: var(--bs-secondary-color);
+}
+.sc-prose ul, .sc-prose ol { padding-left: 1.4rem; }
+
+/* --- Bild ------------------------------------------------------------------ */
+.sc-image-preview {
+  background: var(--bs-tertiary-bg);
+  border-radius: 0.5rem;
+  text-align: center;
+  overflow: hidden;
+}
+.sc-image-preview img { max-width: 100%; max-height: 40vh; }
+
+/* --- H5P-Editor im Sheet (Stufe 5) ----------------------------------------- */
+.sc-h5p-frame { display: block; width: 100%; height: calc(92vh - 11rem); min-height: 24rem; border: 1px solid var(--bs-border-color); border-radius: 0.5rem; background: #fff; }

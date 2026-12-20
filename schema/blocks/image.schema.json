@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/image.schema.json",
+  "title": "Block image",
+  "description": "Ein Bild. Alt-Text ist Pflicht, außer das Bild ist ausdrücklich als dekorativ markiert (WCAG 2.1, 1.1.1).",
+  "x-tracking": "seen",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["media", "decorative"],
+  "properties": {
+    "media": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "decorative": {
+      "description": "true: reine Verzierung, der Player setzt alt=\"\". false: alt ist Pflicht.",
+      "type": "boolean",
+      "default": false
+    },
+    "alt": { "type": "string", "maxLength": 500 },
+    "caption": { "type": "string", "maxLength": 500 },
+    "credit": {
+      "description": "Bildnachweis/Lizenz, wird unter dem Bild klein angezeigt.",
+      "type": "string",
+      "maxLength": 300
+    },
+    "width": {
+      "description": "Darstellungsbreite im Player.",
+      "enum": ["full", "wide", "medium"],
+      "default": "full"
+    }
+  },
+  "if": { "properties": { "decorative": { "const": false } } },
+  "then": {
+    "required": ["alt"],
+    "properties": { "alt": { "minLength": 1 } }
+  }
+}

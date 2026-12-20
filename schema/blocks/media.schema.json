@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/media.schema.json",
+  "title": "Block media",
+  "description": "Video oder Audio aus einer hochgeladenen Datei, mit Untertiteln (WebVTT) und Transkript. Erledigt, wenn zu 90 % abgespielt oder das Transkript geöffnet wurde. Ein Video ohne Untertitel und ohne Transkript meldet „Kurs prüfen“ (WCAG 2.1, 1.2.2).",
+  "x-tracking": "played",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "media", "title"],
+  "properties": {
+    "kind": { "enum": ["video", "audio"] },
+    "media": {
+      "description": "Video (MP4/WebM) bzw. Audio (MP3/M4A/OGG).",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "title": {
+      "description": "Kurzer Titel; Screenreader lesen ihn als Name des Players vor.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "poster": {
+      "description": "Vorschaubild (nur Video).",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "tracks": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["media", "lang", "label"],
+        "properties": {
+          "media": { "description": "WebVTT-Datei.", "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+          "lang": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "kind": {
+            "description": "subtitles: nur Sprache; captions: mit Geräuschen für Gehörlose.",
+            "enum": ["subtitles", "captions"],
+            "default": "subtitles"
+          }
+        }
+      }
+    },
+    "transcript": {
+      "description": "Transkript als Text; Leerzeilen trennen Absätze. Formeln mit $…$.",
+      "type": "string",
+      "maxLength": 50000
+    },
+    "caption": { "type": "string", "maxLength": 500 },
+    "credit": { "description": "Nachweis/Lizenz.", "type": "string", "maxLength": 300 }
+  }
+}

@@ -1,0 +1,506 @@
+{% extends "base.html" %}
+{% block title %}Profil — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+<main class="container py-4" style="max-width: 720px;"
+      x-data="profil()" x-init="initFromUser()">
+
+  <h1 class="h3 mb-4"><i class="bi bi-person-circle"></i> Profil</h1>
+
+  {% if iserv_ok %}
+  <div class="alert alert-success" role="alert">
+    <i class="bi bi-check-circle"></i> IServ-Konto verknüpft. Ab jetzt genügt
+    für die Anmeldung der IServ-Knopf auf der Startseite.
+  </div>
+  {% endif %}
+  {% include "_iserv_hinweise.html" %}
+
+  <!-- Stammdaten + Edit-Form -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Stammdaten</h2>
+      <form @submit.prevent="saveProfile()">
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <div class="form-floating">
+              <input type="text" class="form-control" id="pf-first" x-model="form.first_name"
+                     required maxlength="80" placeholder="Vorname">
+              <label for="pf-first">Vorname</label>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              <input type="text" class="form-control" id="pf-last" x-model="form.last_name"
+                     required maxlength="80" placeholder="Nachname">
+              <label for="pf-last">Nachname</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-2 small">
+          <div class="col-sm-4 text-muted">E-Mail</div>
+          <div class="col-sm-8">
+            {% if user.email %}
+            {{ user.email }}
+            <span class="text-muted">(Login — Änderung nur durch Admin)</span>
+            {% else %}
+            <span class="text-warning">keine hinterlegt</span>
+            {% endif %}
+          </div>
+
+          <div class="col-sm-4 text-muted">Rolle</div>
+          <div class="col-sm-8"><span class="badge text-bg-secondary">{{ {"superadmin": "Superadmin", "admin": "Admin", "teacher": "Lehrkraft"}.get(user.role, user.role) }}</span></div>
+
+          <div class="col-sm-4 text-muted">Konto seit</div>
+          <div class="col-sm-8">{{ user.created_at.strftime("%d.%m.%Y") }}</div>
+        </div>
+
+        <div class="alert alert-danger mt-3 py-2" x-show="profileError" x-text="profileError" x-cloak></div>
+        <div class="alert alert-success mt-3 py-2" x-show="profileSaved" x-cloak>
+          Profil aktualisiert.
+        </div>
+        <div class="d-flex justify-content-end mt-3">
+          <button class="btn btn-primary" type="submit" :disabled="profileSaving">
+            <span x-show="!profileSaving">Speichern</span>
+            <span x-show="profileSaving">
+              <span class="spinner-border spinner-border-sm"></span> Speichern …
+            </span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {% if user.is_credentialless %}
+  <!-- Zugangsdaten nachtragen (ADR 0006) -->
+  <div class="card mb-3 border-warning" id="zugangsdaten" x-data="credentialsForm()">
+    <div class="card-body">
+      <h2 class="h5"><i class="bi bi-key"></i> Zugangsdaten nachtragen</h2>
+      <p class="small text-muted">
+        Dein Konto hat noch keine E-Mail und kein Passwort. Ohne sie kannst du
+        dich nicht wieder anmelden, sobald diese Sitzung endet (spätestens 30
+        Tage nach der letzten Nutzung) oder du einen anderen Browser nimmst.
+      </p>
+      <form @submit.prevent="save()" x-show="!done">
+        <div class="form-floating mb-3">
+          <input type="email" class="form-control" x-model="email" placeholder="E-Mail" required autocomplete="email">
+          <label>E-Mail (künftig dein Anmeldename)</label>
+        </div>
+        <div class="form-floating mb-3">
+          <input type="password" class="form-control" x-model="password" placeholder="Passwort" required minlength="10" autocomplete="new-password">
+          <label>Passwort (mind. 10 Zeichen)</label>
+        </div>
+        <div class="form-floating mb-3">
+          <input type="password" class="form-control" x-model="repeat" placeholder="Wiederholen" required autocomplete="new-password">
+          <label>Passwort wiederholen</label>
+        </div>
+        <div class="alert alert-danger py-2" x-show="error" x-text="error"></div>
+        <button class="btn btn-primary" type="submit" :disabled="loading">
+          <span x-show="!loading">Zugangsdaten speichern</span>
+          <span x-show="loading"><span class="spinner-border spinner-border-sm"></span> Speichern …</span>
+        </button>
+      </form>
+      <div class="alert alert-success py-2 mb-0" x-show="done" x-cloak>
+        <i class="bi bi-check-circle"></i> Gespeichert. Ab jetzt meldest du dich mit
+        E-Mail und Passwort an — auch auf anderen Geräten.
+      </div>
+    </div>
+  </div>
+  <script>
+  function credentialsForm() {
+    return {
+      email: '', password: '', repeat: '', error: '', loading: false, done: false,
+      async save() {
+        this.error = '';
+        if (this.password !== this.repeat) { this.error = 'Die beiden Passwörter stimmen nicht überein.'; return; }
+        this.loading = true;
+        try {
+          const r = await HS.fetch('/api/v1/me/credentials', {
+            method: 'POST',
+            json: { email: this.email.trim(), password: this.password, password_repeat: this.repeat },
+          });
+          if (!r.ok) {
+            const j = await r.json().catch(() => ({}));
+            const d = j.error?.message || j.detail?.[0]?.msg;
+            this.error = d || 'Speichern fehlgeschlagen.';
+            return;
+          }
+          this.done = true;
+          setTimeout(() => location.reload(), 1500);
+        } finally {
+          this.loading = false;
+        }
+      },
+    };
+  }
+  </script>
+  {% else %}
+  <!-- Passwort wechseln -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Passwort wechseln</h2>
+      <form @submit.prevent="changePassword()">
+        <div class="form-floating mb-3">
+          <input type="password" class="form-control" x-model="pw.current" placeholder="Aktuelles Passwort" required autocomplete="current-password">
+          <label>Aktuelles Passwort</label>
+        </div>
+        <div class="form-floating mb-3">
+          <input type="password" class="form-control" x-model="pw.next" placeholder="Neues Passwort" required minlength="10" autocomplete="new-password">
+          <label>Neues Passwort (min. 10 Zeichen)</label>
+        </div>
+        <div class="form-floating mb-3">
+          <input type="password" class="form-control" x-model="pw.confirm" placeholder="Wiederholen" required minlength="10" autocomplete="new-password">
+          <label>Neues Passwort wiederholen</label>
+        </div>
+        <div class="alert alert-danger py-2" x-show="error" x-text="error"></div>
+        <div class="alert alert-success py-2" x-show="success">Passwort wurde aktualisiert.</div>
+        <button class="btn btn-primary" type="submit" :disabled="loading">
+          <span x-show="!loading">Speichern</span>
+          <span x-show="loading"><span class="spinner-border spinner-border-sm"></span> Speichern …</span>
+        </button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if mfa_card %}
+  {% include "_zwei_faktor_card.html" %}
+  {% endif %}
+
+  <!-- IServ-Verknüpfung (HTMLShare ADR 0003) -->
+  <div class="card mb-3" x-data="myHtmlShare()" x-init="load()" x-show="configured" x-cloak data-hs="my-htmlshare">
+    <div class="card-body">
+      <h2 class="h5"><i class="bi bi-link-45deg"></i> HTML-Share</h2>
+      <p class="small mb-2" x-show="status === 'confirmed'">
+        Verbunden mit dem HTML-Share-Konto <strong x-text="email"></strong>. Kurse kannst du im Export direkt senden.
+      </p>
+      <p class="small mb-2" x-show="status === 'pending'">Die Verbindung wartet auf die Freigabe durch den HTML-Share-Admin.</p>
+      <p class="small mb-2" x-show="!status || status === 'rejected' || status === 'disconnected'">
+        Nicht verbunden. Die Verbindung richtet der Admin ein.
+      </p>
+      <button class="btn btn-sm btn-outline-danger" x-show="status === 'pending' || status === 'confirmed'"
+              @click="if (confirm('Verbindung zu HTML-Share trennen?')) disconnect()">Verbindung trennen</button>
+      <div class="text-danger small mt-2" x-show="error" x-text="error" role="alert"></div>
+    </div>
+  </div>
+  <script>
+  function myHtmlShare() {
+    return {
+      configured: false, status: null, email: '', error: '',
+      async load() {
+        const r = await fetch('/api/v1/me/htmlshare', { credentials: 'same-origin' });
+        if (!r.ok) return;
+        const d = (await r.json()).data;
+        this.configured = d.configured; this.status = d.status; this.email = d.email || '';
+      },
+      async disconnect() {
+        const r = await HS.fetch('/api/v1/me/htmlshare', { method: 'DELETE' });
+        if (!r.ok) { this.error = (await r.json().catch(() => ({}))).error?.message || 'Trennen fehlgeschlagen.'; return; }
+        this.status = null;
+      },
+    };
+  }
+  </script>
+
+  <!-- Konto-Sicherung (Stufe 9c) -->
+  <div class="card mb-3" id="sicherung" x-data="myBackups()" x-init="load()" x-show="loaded && enabled" x-cloak data-hs="my-backups">
+    <div class="card-body">
+      <h2 class="h5"><i class="bi bi-archive" aria-hidden="true"></i> Sicherung</h2>
+      <p class="small text-body-secondary">
+        Sichert deine eigenen Kurse mit allen Versionen, Bildern, Videos und H5P-Inhalten als ZIP-Datei.
+        Du kannst sie hier oder auf einer anderen Scormit-Instanz wieder einspielen.
+        Kolleg:innen, Freigaben und Zugangsschlüssel sind nicht enthalten.
+      </p>
+
+      <template x-if="latest">
+        <div class="border rounded p-2 mb-2 small" data-testid="backup-latest">
+          <template x-if="latest.status === 'pending' || latest.status === 'running'">
+            <span><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Sicherung wird erstellt …</span>
+          </template>
+          <template x-if="latest.status === 'ready'">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <span class="flex-grow-1">
+                Sicherung vom <span x-text="date(latest.readyAt)"></span>:
+                <span x-text="latest.courses"></span> Kurse, <span x-text="size(latest.bytes)"></span>.
+                Verfügbar bis <span x-text="date(latest.expiresAt)"></span>.
+              </span>
+              <a class="btn btn-sm btn-primary" :href="`/api/v1/me/backups/${latest.id}/download`" download>
+                <i class="bi bi-download" aria-hidden="true"></i> Herunterladen
+              </a>
+              <button type="button" class="btn btn-sm btn-outline-danger" @click="remove(latest)">Löschen</button>
+            </div>
+          </template>
+          <template x-if="latest.status === 'failed'">
+            <span class="text-danger" x-text="latest.error || 'Die Sicherung ist fehlgeschlagen.'"></span>
+          </template>
+        </div>
+      </template>
+
+      <button type="button" class="btn btn-outline-primary mb-3" :disabled="busy || running || !ownedCourses" @click="create()">
+        <i class="bi bi-archive" aria-hidden="true"></i> Sicherung erstellen
+      </button>
+      <p class="small text-body-secondary" x-show="!ownedCourses">Du besitzt noch keinen Kurs.</p>
+
+      <fieldset class="mb-3">
+        <legend class="form-label fs-6">Regelmäßig</legend>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" id="bk-off" value="off" x-model="mode" @change="saveSettings()">
+          <label class="form-check-label" for="bk-off">Nein</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" id="bk-remind" value="remind" x-model="mode" @change="saveSettings()">
+          <label class="form-check-label" for="bk-remind">Per Mail an die Sicherung erinnern</label>
+        </div>
+        <div class="form-check" x-show="autoEnabled">
+          <input class="form-check-input" type="radio" id="bk-auto" value="auto" x-model="mode" @change="saveSettings()">
+          <label class="form-check-label" for="bk-auto">Automatisch sichern und per Mail Bescheid geben</label>
+        </div>
+        <div class="mt-2" x-show="mode !== 'off'">
+          <label class="form-label small" for="bk-interval">Abstand</label>
+          <select id="bk-interval" class="form-select form-select-sm w-auto" x-model.number="intervalDays" @change="saveSettings()">
+            <option value="7">jede Woche</option>
+            <option value="14">alle 2 Wochen</option>
+            <option value="30">jeden Monat</option>
+          </select>
+          <div class="form-text" x-show="nextDueAt">Nächstes Mal ab <span x-text="date(nextDueAt)"></span>.</div>
+        </div>
+      </fieldset>
+
+      <h3 class="h6">Sicherung einspielen</h3>
+      <p class="small text-body-secondary">Legt die Kurse aus der Datei als neue Kurse an; bestehende Kurse werden nie überschrieben.
+        Vorher siehst du, was angelegt wird.</p>
+      <label class="btn btn-outline-secondary btn-sm" for="bk-file">
+        <i class="bi bi-upload" aria-hidden="true"></i> ZIP-Datei wählen
+      </label>
+      <input id="bk-file" class="visually-hidden" type="file" accept=".zip,application/zip" data-testid="backup-file"
+             :disabled="busy" @change="upload($event.target.files[0]); $event.target.value = ''">
+      <div class="mt-2 small" x-show="busy && uploading" role="status">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Wird geprüft …
+      </div>
+
+      <template x-if="preview">
+        <div class="border rounded p-2 mt-2 small" data-testid="backup-preview">
+          <p class="mb-1">
+            Sicherung <span x-show="preview.source.user">von <strong x-text="preview.source.user"></strong></span>
+            <span x-show="preview.source.instance">aus <span x-text="preview.source.instance"></span></span>
+            <span x-show="preview.source.createdAt">vom <span x-text="date(preview.source.createdAt)"></span></span>:
+          </p>
+          <ul class="mb-2">
+            <template x-for="c in preview.courses">
+              <li>
+                <span x-text="c.newTitle"></span>
+                (<span x-text="c.lessons"></span> Lektionen, <span x-text="c.versions"></span> Versionen)
+                <span class="text-body-secondary" x-show="c.newTitle !== c.title">– Titel gibt es schon</span>
+              </li>
+            </template>
+          </ul>
+          <p class="mb-2"><span x-text="preview.mediaCount"></span> Medien, <span x-text="preview.h5pCount"></span> H5P-Inhalte.</p>
+          <template x-for="w in preview.warnings"><div class="alert alert-warning py-1 px-2 mb-2" x-text="w"></div></template>
+          <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="apply()">Jetzt einspielen</button>
+          <button type="button" class="btn btn-link btn-sm" :disabled="busy" @click="preview = null; importId = null">Abbrechen</button>
+        </div>
+      </template>
+      <div class="alert alert-success small mt-2 mb-0" x-show="done" role="status" x-text="done"></div>
+      <div class="alert alert-danger small mt-2 mb-0" x-show="error" role="alert" x-text="error"></div>
+    </div>
+  </div>
+  <script>
+  function myBackups() {
+    return {
+      loaded: false, enabled: false, autoEnabled: false, ownedCourses: 0, items: [], mode: 'off', intervalDays: 14,
+      nextDueAt: null, busy: false, uploading: false, preview: null, importId: null, error: '', done: '', timer: null,
+      get latest() { return this.items.find((i) => i.kind === 'export') || null; },
+      get running() { return !!this.latest && ['pending', 'running'].includes(this.latest.status); },
+      date(v) { return v ? new Date(v).toLocaleDateString('de-DE') : ''; },
+      size(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round((b || 0) / 1024)) + ' KB'; },
+      apply_state(d) {
+        this.loaded = true; this.enabled = d.enabled; this.autoEnabled = d.autoEnabled; this.items = d.items;
+        this.mode = d.settings.mode; this.intervalDays = d.settings.intervalDays; this.nextDueAt = d.nextDueAt;
+        this.ownedCourses = d.ownedCourses;
+        clearTimeout(this.timer);
+        if (this.running) this.timer = setTimeout(() => this.load(), 3000);
+      },
+      async load() {
+        const r = await fetch('/api/v1/me/backups', { credentials: 'same-origin' });
+        if (r.ok) this.apply_state((await r.json()).data);
+      },
+      async fail(r, fallback) { this.error = (await r.json().catch(() => ({}))).error?.message || fallback; },
+      async create() {
+        this.error = ''; this.done = ''; this.busy = true;
+        const r = await HS.fetch('/api/v1/me/backups', { method: 'POST' });
+        this.busy = false;
+        if (!r.ok) return this.fail(r, 'Die Sicherung ließ sich nicht starten.');
+        await this.load();
+      },
+      async remove(item) {
+        if (!confirm('Diese Sicherung löschen?')) return;
+        const r = await HS.fetch(`/api/v1/me/backups/${item.id}`, { method: 'DELETE' });
+        if (!r.ok) return this.fail(r, 'Löschen fehlgeschlagen.');
+        await this.load();
+      },
+      async saveSettings() {
+        this.error = '';
+        const r = await HS.fetch('/api/v1/me/backups/settings', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: this.mode, intervalDays: Number(this.intervalDays) }),
+        });
+        if (!r.ok) return this.fail(r, 'Speichern fehlgeschlagen.');
+        this.apply_state((await r.json()).data);
+      },
+      async upload(file) {
+        if (!file) return;
+        this.error = ''; this.done = ''; this.preview = null; this.busy = true; this.uploading = true;
+        const form = new FormData(); form.append('file', file);
+        const r = await HS.fetch('/api/v1/me/backups/import', { method: 'POST', body: form });
+        this.busy = false; this.uploading = false;
+        if (!r.ok) return this.fail(r, 'Die Datei ließ sich nicht prüfen.');
+        const d = (await r.json()).data;
+        this.preview = d.preview; this.importId = d.id;
+      },
+      async apply() {
+        this.busy = true; this.error = '';
+        const r = await HS.fetch(`/api/v1/me/backups/import/${this.importId}/apply`, { method: 'POST' });
+        this.busy = false;
+        if (!r.ok) return this.fail(r, 'Einspielen fehlgeschlagen.');
+        const d = (await r.json()).data;
+        let msg = `${d.created.length} Kurs(e) angelegt: ${d.created.map((c) => c.title).join(', ')}.`;
+        if (d.skippedMedia) msg += ` ${d.skippedMedia} Medien ließen sich nicht übernehmen.`;
+        if (d.h5pFailed.length) msg += ` Nicht übernommene H5P-Inhalte: ${d.h5pFailed.join(', ')}.`;
+        this.done = msg; this.preview = null; this.importId = null;
+        await this.load();
+      },
+    };
+  }
+  </script>
+
+  {% if iserv_available or user.is_iserv_linked %}
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">IServ-Konto</h2>
+      {% if user.is_iserv_linked %}
+        <p class="small mb-3">
+          <span class="badge text-bg-success"><i class="bi bi-link-45deg"></i> verknüpft</span>
+          {% if user.iserv_linked_at %}
+          <span class="text-muted ms-1">seit {{ user.iserv_linked_at.strftime("%d.%m.%Y") }}</span>
+          {% endif %}
+        </p>
+        <p class="small text-muted">
+          Die Anmeldung ist über IServ möglich. Das Passwort dieses Kontos
+          bleibt daneben gültig.
+        </p>
+        <div class="alert alert-danger py-2" x-show="iservError" x-text="iservError" x-cloak></div>
+        <button class="btn btn-outline-danger btn-sm" @click="unlinkIserv()" :disabled="iservBusy">
+          <span x-show="!iservBusy">Verknüpfung lösen</span>
+          <span x-show="iservBusy"><span class="spinner-border spinner-border-sm"></span> löse …</span>
+        </button>
+      {% else %}
+        <p class="small text-muted">
+          Verbinde dein IServ-Konto mit diesem Konto — danach genügt für die
+          Anmeldung ein Klick, ohne zweites Passwort.
+        </p>
+        <a class="btn btn-outline-primary btn-sm" href="/auth/iserv/start?flow=link">
+          <i class="bi bi-link-45deg"></i> Mit IServ verknüpfen
+        </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Theme-Präferenz -->
+  <div class="card">
+    <div class="card-body">
+      <h2 class="h5">Darstellung</h2>
+      <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-secondary" @click="setTheme('light')"><i class="bi bi-sun"></i> Hell</button>
+        <button class="btn btn-outline-secondary" @click="setTheme('dark')"><i class="bi bi-moon-stars"></i> Dunkel</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+function profil() {
+  return {
+    form: { first_name: '', last_name: '' },
+    profileSaving: false, profileError: '', profileSaved: false,
+    pw: { current: '', next: '', confirm: '' },
+    loading: false, error: '', success: false,
+    iservBusy: false, iservError: '',
+
+
+    initFromUser() {
+      this.form.first_name = "{{ user.first_name|e }}";
+      this.form.last_name  = "{{ user.last_name|e }}";
+    },
+
+    async saveProfile() {
+      this.profileError = ''; this.profileSaved = false; this.profileSaving = true;
+      try {
+        const r = await HS.fetch('/api/v1/me', {
+          method: 'PUT',
+          json: { first_name: this.form.first_name.trim(), last_name: this.form.last_name.trim() },
+        });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          this.profileError = j.error?.message || 'Speichern fehlgeschlagen.';
+          return;
+        }
+        this.profileSaved = true;
+        setTimeout(() => { this.profileSaved = false; }, 2500);
+      } finally {
+        this.profileSaving = false;
+      }
+    },
+
+    async changePassword() {
+      this.error = ''; this.success = false;
+      if (this.pw.next !== this.pw.confirm) {
+        this.error = 'Die Passwoerter stimmen nicht überein.';
+        return;
+      }
+      this.loading = true;
+      try {
+        const r = await HS.fetch('/api/v1/auth/password-change', {
+          method: 'POST',
+          json: { current_password: this.pw.current, new_password: this.pw.next },
+        });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          this.error = j.error?.message || 'Speichern fehlgeschlagen.';
+        } else {
+          this.success = true;
+          this.pw = { current: '', next: '', confirm: '' };
+        }
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async unlinkIserv() {
+      if (!confirm('Verknüpfung zum IServ-Konto lösen? Die Anmeldung läuft danach wieder über E-Mail und Passwort.')) return;
+      this.iservError = ''; this.iservBusy = true;
+      try {
+        const r = await HS.fetch('/api/v1/me/iserv/unlink', { method: 'POST' });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          this.iservError = j.error?.message || 'Lösen fehlgeschlagen.';
+          return;
+        }
+        location.reload();
+      } finally {
+        this.iservBusy = false;
+      }
+    },
+
+    async setTheme(pref) {
+      document.documentElement.setAttribute('data-bs-theme', pref);
+      try { localStorage.setItem('hl-theme', pref); } catch (e) {}
+      const fd = new FormData();
+      fd.append('pref', pref);
+      HS.fetch('/api/v1/me/theme', { method: 'POST', body: fd }).catch(() => {});
+    },
+  };
+}
+</script>
+{% endblock %}

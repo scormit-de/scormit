@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/match.schema.json",
+  "title": "Block match",
+  "description": "Zuordnen: Zu jedem linken Eintrag (Text oder Bild) gehört genau ein rechter Text. Zusätzliche falsche rechte Einträge (distractors) erschweren die Aufgabe. SCORM-Interaktion matching. Punkte anteilig je richtigem Paar oder nur bei allen richtig.",
+  "x-tracking": "scored",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pairs", "points", "scoring"],
+  "properties": {
+    "instruction": { "type": "string", "maxLength": 1000 },
+    "pairs": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "left", "right"],
+        "properties": {
+          "id": { "description": "Kurze, eindeutige Kennung (SCORM-Interaktion).", "type": "string", "pattern": "^[a-z0-9]{1,8}$" },
+          "left": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "image": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["media", "alt"],
+                "properties": {
+                  "media": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+                  "alt": { "type": "string", "minLength": 1, "maxLength": 500 }
+                }
+              }
+            },
+            "anyOf": [{ "required": ["text"] }, { "required": ["image"] }]
+          },
+          "right": { "type": "string", "minLength": 1, "maxLength": 300 }
+        }
+      }
+    },
+    "distractors": {
+      "description": "Rechte Einträge ohne Partner.",
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]{1,8}$" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 300 }
+        }
+      }
+    },
+    "points": { "type": "integer", "minimum": 0, "maximum": 100, "default": 1 },
+    "scoring": {
+      "description": "perItem: anteilig je richtigem Paar. allOrNothing: nur wenn alle richtig.",
+      "enum": ["perItem", "allOrNothing"],
+      "default": "perItem"
+    },
+    "maxTries": { "type": "integer", "minimum": 0, "maximum": 10, "default": 0 },
+    "showSolution": { "type": "boolean", "default": true },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "correct": { "type": "string", "maxLength": 1000 },
+        "incorrect": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  }
+}

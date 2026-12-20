@@ -1,0 +1,81 @@
+{# Wiederverwendbare Top-Navigation für alle eingeloggten Seiten (Aufbau aus HTML-Share). #}
+<nav class="navbar navbar-expand-md bg-body-tertiary border-bottom sticky-top">
+  <div class="container-fluid">
+    <a class="navbar-brand d-flex align-items-center" href="/dashboard">
+      <img src="/branding/icon-192.png" alt="" width="24" height="24" class="me-2 rounded">
+      <span>{{ app_name }}</span>
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"
+            aria-controls="nav" aria-expanded="false" aria-label="Menü öffnen">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item">
+          <a class="nav-link" href="/dashboard"><i class="bi bi-journal-richtext"></i> Kurse</a>
+        </li>
+        {% if api_tokens_enabled %}
+        <li class="nav-item">
+          <a class="nav-link" href="/einstellungen" data-hs="nav-api-tokens"><i class="bi bi-key"></i> API-Tokens</a>
+        </li>
+        {% endif %}
+        {% if user.role in ("admin", "superadmin") %}
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#"><i class="bi bi-shield-lock"></i> Admin</a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="/admin/users"><i class="bi bi-people"></i> Benutzer</a></li>
+            <li><a class="dropdown-item" href="/admin/einladungen"><i class="bi bi-qr-code"></i> Einladungscodes</a></li>
+            <li><a class="dropdown-item" href="/admin/audit"><i class="bi bi-list-check"></i> Audit-Log</a></li>
+            <li><a class="dropdown-item" href="/admin/htmlshare"><i class="bi bi-link-45deg"></i> HTML-Share-Konten</a></li>
+            {% if user.role == "superadmin" %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="/admin/settings"><i class="bi bi-sliders"></i> Einstellungen</a></li>
+            <li><a class="dropdown-item" href="/admin/permissions"><i class="bi bi-shield-check"></i> Berechtigungen</a></li>
+            <li><a class="dropdown-item" href="/admin/h5p"><i class="bi bi-puzzle"></i> H5P-Inhaltstypen</a></li>
+            <li><a class="dropdown-item" href="/admin/nutzungsbedingungen"><i class="bi bi-file-earmark-text"></i> Nutzungsbedingungen</a></li>
+            <li><a class="dropdown-item" href="/admin/wartung"><i class="bi bi-tools"></i> Wartung &amp; Banner</a></li>
+            <li><a class="dropdown-item" href="/admin/updates"><i class="bi bi-arrow-up-circle"></i> Updates</a></li>
+            {% endif %}
+          </ul>
+        </li>
+        {% endif %}
+      </ul>
+      <ul class="navbar-nav">
+        {# Hilfe-Menü (docs/hilfe, routers/help.py) mit Impressum und Datenschutz.
+           „Hilfe zu dieser Seite“ nimmt die Adresse beim Klick: Kursliste und
+           Editor wechseln die Adresse ohne Neuladen (editor/src/router.tsx). #}
+        <li class="nav-item dropdown" data-hs="nav-hilfe">
+          <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#" role="button"
+             aria-expanded="false" title="Hilfe" aria-label="Hilfe">
+            <i class="bi bi-question-circle"></i> <span class="d-md-none">Hilfe</span>
+          </a>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="/hilfe/zu?pfad={{ request.url.path|urlencode }}" data-hs="nav-hilfe-seite"
+                   onclick="this.href = '/hilfe/zu?pfad=' + encodeURIComponent(location.pathname)">
+              <i class="bi bi-question-circle"></i> Hilfe zu dieser Seite</a></li>
+            <li><a class="dropdown-item" href="/hilfe/themen" data-hs="nav-hilfe-themen"><i class="bi bi-life-preserver"></i> Alle Hilfethemen</a></li>
+            <li><a class="dropdown-item" href="/hilfe/neu" data-hs="nav-hilfe-neu"><i class="bi bi-megaphone"></i> Was ist neu?</a></li>
+            {% if has_imprint or has_privacy %}<li><hr class="dropdown-divider"></li>{% endif %}
+            {% if has_imprint %}<li><a class="dropdown-item" href="/impressum"><i class="bi bi-info-circle"></i> Impressum</a></li>{% endif %}
+            {% if has_privacy %}<li><a class="dropdown-item" href="/datenschutz"><i class="bi bi-shield-lock"></i> Datenschutz</a></li>{% endif %}
+          </ul>
+        </li>
+        <li class="nav-item">
+          <button id="hl-theme-toggle" class="btn btn-link nav-link" title="Theme umschalten" aria-label="Hell/Dunkel umschalten">
+            <i class="bi bi-circle-half"></i>
+          </button>
+        </li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">
+            <i class="bi bi-person-circle"></i> {{ user.display_name }}
+          </a>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="/profil"><i class="bi bi-person"></i> Profil</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><button class="dropdown-item" onclick="HS.logout()"><i class="bi bi-box-arrow-right"></i> Abmelden</button></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>

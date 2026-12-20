@@ -1,0 +1,30 @@
+{
+  "lehrkraefte": {
+    "/": "profil",
+    "/anmelden": "profil",
+    "/auth/invite/{token}": "profil",
+    "/auth/join": "profil",
+    "/auth/join/{code}": "profil",
+    "/auth/reset/{token}": "profil",
+    "/dashboard": "schnellstart",
+    "/editor/kurs/{course_id}": "lektionen-und-bloecke",
+    "/einstellungen": "api-tokens-und-ki",
+    "/oauth/authorize": "api-tokens-und-ki",
+    "/profil": "profil"
+  },
+  "admin": {
+    "/admin/audit": "audit-log",
+    "/admin/bestaetigen": "rollen-und-rechte",
+    "/admin/einladungen": "einladungscodes",
+    "/admin/einladungen/{invite_id}/druck": "einladungscodes",
+    "/admin/h5p": "h5p-inhaltstypen",
+    "/admin/htmlshare": "html-share-konten",
+    "/admin/nutzungsbedingungen": "nutzungsbedingungen",
+    "/admin/permissions": "rollen-und-rechte",
+    "/admin/settings": "konfiguration",
+    "/admin/updates": "backup-und-update",
+    "/admin/users": "benutzer",
+    "/admin/wartung": "wartung",
+    "/setup": "installation"
+  }
+}

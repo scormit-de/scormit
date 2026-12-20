@@ -1,0 +1,194 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # release.yml ruft die Tests vor dem Bauen der Images auf.
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO (Signed-off-by in jedem Commit)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Signed-off-by prüfen
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fehlt=0
+          for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            autor=$(git log -1 --format='%an <%ae>' "$c")
+            if ! git log -1 --format=%B "$c" | grep -qiF "Signed-off-by: $autor"; then
+              echo "::error::$(git log -1 --format='%h %s' "$c"): Signed-off-by: $autor fehlt"
+              fehlt=1
+            fi
+          done
+          if [ "$fehlt" != 0 ]; then
+            echo "Nachholen: git rebase --signoff main, dann git push --force-with-lease (CONTRIBUTING.md)"
+            exit 1
+          fi
+
+  # Versehentlich eingecheckte Geheimnisse. Bekannte Testwerte stehen in .gitleaksignore.
+  secrets:
+    name: Geheimnisse (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: gitleaks über den Stand
+        run: |
+          # Im Ordner selbst laufen lassen: Die Kennungen in .gitleaksignore
+          # enthalten den Pfad, wie gitleaks ihn sieht (ohne /repo davor).
+          docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.21.2 \
+            detect --no-git --source . --redact --no-banner \
+            --gitleaks-ignore-path .gitleaksignore
+
+  # Skripte, Doku und Lizenzliste; ohne Datenbank.
+  deploy-tests:
+    name: Skripte, Doku, Lizenzliste
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==8.3.3
+      # Die Tests des Update-Dienstes brauchen jq und flock; ohne sie würden sie
+      # übersprungen, statt zu prüfen.
+      - run: jq --version && flock --version
+      - run: python -m pytest -q -p no:cacheprovider deploy/tests
+
+  python:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: scormit
+          POSTGRES_PASSWORD: dev-scormit-pw-not-for-prod
+          POSTGRES_DB: scormit
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U scormit" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://scormit:dev-scormit-pw-not-for-prod@localhost:5432/scormit
+      APP_SECRET: ci-secret-0123456789abcdef0123456789abcdef
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - run: pip install -r requirements.txt -r dev/requirements-test.txt
+      - run: sh scripts/fetch-scorm-xsd.sh "$RUNNER_TEMP/xsd" && echo "XSD_DIR=$RUNNER_TEMP/xsd" >> "$GITHUB_ENV"
+      - run: python scripts/validate_schemas.py
+      - run: alembic upgrade head && alembic check
+      - run: python -m pytest -q -p no:cacheprovider
+
+  h5p-service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: h5p-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: h5p-service/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  editor:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t scormit-app .
+      - run: docker build -t scormit-h5p h5p-service
+
+  # Editor, Player, H5P und Barrierefreiheit (axe) im echten Stapel (Stufe 8).
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [editor]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - name: Stapel starten (App, H5P, Datenbank)
+        run: |
+          rnd() { openssl rand -hex 32; }
+          cat > dev/.env.e2e <<ENV
+          COMPOSE_PROJECT_NAME=scormit-e2e
+          APP_PORT=18081
+          APP_TAG=e2e
+          POSTGRES_USER=scormit
+          POSTGRES_PASSWORD=$(rnd)
+          POSTGRES_DB=scormit
+          APP_SECRET=$(rnd)
+          ENCRYPTION_KEY=$(rnd)
+          H5P_SERVICE_TOKEN=$(rnd)
+          ENV
+          docker compose -p scormit-e2e --env-file dev/.env.e2e -f docker-compose.yml up -d --build app h5p
+          for i in $(seq 1 90); do curl -fsS http://localhost:18081/healthz && break; sleep 2; done
+      - name: Playwright mit Chromium
+        working-directory: editor
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node scripts/build-player.mjs
+      - name: E2E-Tests
+        working-directory: editor
+        env:
+          SCORMIT_E2E_URL: http://localhost:18081
+          SCORMIT_E2E_CHANNEL: chromium
+        run: npx playwright test
+      - name: Logs bei Fehler
+        if: failure()
+        run: docker compose -p scormit-e2e --env-file dev/.env.e2e -f docker-compose.yml logs --tail 200 app h5p
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-ergebnisse
+          path: editor/test-results
+          retention-days: 7

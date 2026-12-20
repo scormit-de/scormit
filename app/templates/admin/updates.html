@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block title %}Updates — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+<main class="container py-4" style="max-width: 900px;" x-data="updates()" x-init="load()">
+
+  <h1 class="h3 mb-3"><i class="bi bi-arrow-up-circle"></i> Updates</h1>
+
+  <div class="alert alert-danger py-2" x-show="error" x-cloak style="display:none;" x-text="error"></div>
+
+  <dl class="row small mb-3" x-show="loaded" x-cloak style="display:none;" data-hs="update-state">
+    <dt class="col-sm-3">Läuft gerade</dt>
+    <dd class="col-sm-9"><code x-text="data.version"></code> <span class="text-muted" x-text="'(' + data.commit + ')'"></span></dd>
+    <template x-if="data.updater_installed">
+      <div class="row g-0">
+        <dt class="col-sm-3">Kanal</dt>
+        <dd class="col-sm-9" x-text="data.channel === 'rc' ? 'Vorabversionen und Versionen' : 'nur Versionen'"></dd>
+        <dt class="col-sm-3" x-show="data.pinned">Festgesetzt auf</dt>
+        <dd class="col-sm-9" x-show="data.pinned"><code x-text="data.pinned"></code></dd>
+        <dt class="col-sm-3">Zuletzt nachgesehen</dt>
+        <dd class="col-sm-9" x-text="formatDate(data.checked_at)"></dd>
+      </div>
+    </template>
+  </dl>
+
+  <!-- Kein Update-Dienst -->
+  <div class="alert alert-secondary" x-show="loaded && !data.updater_installed" x-cloak style="display:none;">
+    <i class="bi bi-info-circle"></i> <span x-text="data.updater_hint"></span>
+    <a href="/hilfe/themen/admin/backup-und-update" class="alert-link">Zur Hilfe</a>
+  </div>
+
+  <!-- Laufender Auftrag -->
+  <div class="card border-primary mb-4" x-show="data.active" x-cloak style="display:none;" data-hs="update-active">
+    <div class="card-body">
+      <h2 class="h5"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        Update auf <span x-text="data.active && data.active.target"></span> läuft</h2>
+      <p class="mb-1" x-text="(data.active && data.active.message) || 'Der Auftrag wartet auf den Update-Dienst.'"></p>
+      <p class="small text-muted mb-0">
+        Während des Neustarts ist die App kurz nicht erreichbar. Diese Seite fragt von selbst nach.
+      </p>
+    </div>
+  </div>
+
+  <!-- Mögliche Versionen -->
+  <div x-show="loaded && data.updater_installed && !data.active" x-cloak style="display:none;">
+    <div class="alert alert-success py-2" x-show="data.releases.length === 0">
+      <i class="bi bi-check-circle"></i> Diese Instanz ist auf dem neuesten Stand.
+    </div>
+
+    <div class="alert alert-warning py-2" x-show="data.releases.length > 0 && !data.mfa_ready">
+      <i class="bi bi-shield-lock"></i>
+      Updates startet nur, wer die Zwei-Faktor-Anmeldung eingerichtet hat:
+      einschalten unter <a href="/admin/settings" class="alert-link">Einstellungen</a>,
+      einrichten im <a href="/profil" class="alert-link">Profil</a>.
+    </div>
+
+    <template x-for="rel in data.releases" :key="rel.tag">
+      <div class="card mb-3" data-hs="update-release">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0" x-text="'Version ' + rel.version"></h2>
+            <span class="badge text-bg-warning" x-show="rel.prerelease">Vorabversion</span>
+            <span class="small text-muted" x-text="formatDay(rel.date)"></span>
+            <button class="btn btn-primary btn-sm ms-auto" :disabled="!rel.allowed || !data.mfa_ready"
+                    @click="ask(rel)">
+              <i class="bi bi-arrow-up-circle"></i> Einspielen
+            </button>
+          </div>
+          <p class="small text-danger mb-2" x-show="rel.blocked_message" x-text="rel.blocked_message"></p>
+          <details x-show="rel.notes">
+            <summary class="small">Was ist neu?</summary>
+            <pre class="small mt-2 mb-0" style="white-space: pre-wrap; font-family: inherit;" x-text="rel.notes"></pre>
+          </details>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <!-- Verlauf -->
+  <div class="card mb-4" x-show="loaded && data.history.length > 0" x-cloak style="display:none;">
+    <div class="card-body">
+      <h2 class="h5 mb-3"><i class="bi bi-clock-history"></i> Verlauf</h2>
+      <div class="list-group list-group-flush">
+        <template x-for="row in data.history" :key="row.uuid">
+          <div class="list-group-item px-0">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="badge" :class="badge(row.status)" x-text="label(row.status)"></span>
+              <span><span x-text="row.from_version || '?'"></span> → <strong x-text="row.target"></strong></span>
+              <span class="small text-muted ms-auto" x-text="formatDate(row.requested_at)"></span>
+            </div>
+            <div class="small text-muted">
+              <span x-text="row.kind === 'auto' ? 'nächtlicher Lauf' : (row.requested_by || 'gelöschtes Konto')"></span>
+              <span x-show="row.message"> · <span x-text="row.message"></span></span>
+            </div>
+            <div class="small text-muted" x-show="row.backup">Sicherung: <code x-text="row.backup"></code></div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bestätigen -->
+  <div class="modal fade" id="updateModal" tabindex="-1" aria-labelledby="updateModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" @submit.prevent="start()">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="updateModalTitle">Version <span x-text="chosen.version"></span> einspielen</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        </div>
+        <div class="modal-body">
+          <p>
+            Der Server sichert zuerst Datenbank und Dateien, spielt dann die Version ein und startet neu.
+            Die App ist dabei für ein paar Minuten nicht erreichbar. Ungespeicherte Eingaben im Editor
+            gehen in dieser Zeit verloren.
+          </p>
+          <p class="small text-muted">
+            Kommt die neue Version nicht hoch, läuft danach wieder die bisherige. Ein Zurück auf eine
+            ältere Version gibt es sonst nur aus der Sicherung.
+          </p>
+          <label class="form-label" for="updateCode">Code aus der Authenticator-App</label>
+          <input type="text" class="form-control" id="updateCode" x-model="code" inputmode="numeric"
+                 autocomplete="one-time-code" maxlength="8" required>
+          <div class="text-danger small mt-2" x-show="modalError" x-text="modalError"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
+          <button type="submit" class="btn btn-primary" :disabled="busy">
+            <i class="bi bi-arrow-up-circle"></i> Jetzt einspielen
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</main>
+
+<script>
+function updates() {
+  return {
+    data: { version: '', commit: '', updater_installed: false, releases: [], history: [], active: null, mfa_ready: false },
+    loaded: false,
+    error: '',
+    chosen: {},
+    code: '',
+    modalError: '',
+    busy: false,
+    timer: null,
+
+    async load() {
+      try {
+        const r = await fetch('/api/v1/admin/updates', { credentials: 'same-origin' });
+        const j = await r.json();
+        if (!r.ok) throw new Error((j.error && j.error.message) || 'Fehler');
+        this.data = j.data;
+        this.loaded = true;
+        this.error = '';
+      } catch (e) {
+        // Während des Neustarts antwortet die App nicht: weiter nachfragen.
+        if (!this.timer) this.error = this.loaded ? '' : 'Konnte den Stand nicht laden.';
+      }
+      this.poll();
+    },
+
+    poll() {
+      clearTimeout(this.timer);
+      this.timer = null;
+      if (this.data.active) this.timer = setTimeout(() => this.load(), 3000);
+    },
+
+    csrf() {
+      return decodeURIComponent((document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || ['', ''])[1]);
+    },
+
+    ask(rel) {
+      this.chosen = rel;
+      this.code = '';
+      this.modalError = '';
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('updateModal')).show();
+      setTimeout(() => document.getElementById('updateCode').focus(), 300);
+    },
+
+    async start() {
+      this.busy = true;
+      this.modalError = '';
+      try {
+        const r = await fetch('/api/v1/admin/updates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.csrf() },
+          credentials: 'same-origin',
+          body: JSON.stringify({ target: this.chosen.tag, code: this.code }),
+        });
+        const j = await r.json();
+        if (!r.ok) {
+          this.modalError = (j.error && j.error.message) || 'Das hat nicht geklappt.';
+          return;
+        }
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('updateModal')).hide();
+        await this.load();
+      } catch (e) {
+        this.modalError = 'Keine Verbindung zur App.';
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    label(status) {
+      return ({ queued: 'wartet', running: 'läuft', succeeded: 'eingespielt', failed: 'gescheitert',
+                rolled_back: 'zurückgenommen', rejected: 'abgelehnt' })[status] || status;
+    },
+    badge(status) {
+      return ({ succeeded: 'text-bg-success', failed: 'text-bg-danger', rolled_back: 'text-bg-warning',
+                rejected: 'text-bg-secondary' })[status] || 'text-bg-primary';
+    },
+    formatDate(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString('de-DE'); } catch (e) { return iso; }
+    },
+    formatDay(iso) {
+      if (!iso) return '';
+      try { return new Date(iso).toLocaleDateString('de-DE'); } catch (e) { return iso; }
+    },
+  };
+}
+</script>
+{% endblock %}

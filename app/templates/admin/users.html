@@ -1,0 +1,416 @@
+{% extends "base.html" %}
+{% block title %}Benutzer — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+<main class="container py-4" x-data="adminUsers()" x-init="loadUsers()">
+
+  <div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="h3 mb-0 me-auto"><i class="bi bi-people"></i> Benutzer</h1>
+    <select class="form-select form-select-sm" style="width:auto;" x-model="status" @change="loadUsers()">
+      <option value="all">Alle</option>
+      <option value="active">Aktiv</option>
+      <option value="inactive">Inaktiv</option>
+      <option value="pending">Einladung offen</option>
+      <option value="credentialless">Ohne Zugangsdaten</option>
+      <option value="deleted">Gelöscht</option>
+    </select>
+    <button class="btn btn-primary" @click="openInvite()"><i class="bi bi-person-plus"></i> Einladen</button>
+  </div>
+
+  <!-- Toast / Link-Fallback wenn SMTP nicht klappt -->
+  {# Wichtig: KEIN d-flex auf dem äußeren x-show-Element. Bootstrap's
+     `.d-flex { display: flex !important }` überschreibt sonst Alpine's
+     `style.display = none`, und die Box bleibt permanent sichtbar. #}
+  <div class="alert alert-warning" x-show="fallbackLink" x-cloak style="display:none;">
+    <div class="d-flex align-items-start">
+      <i class="bi bi-envelope-exclamation me-2 mt-1"></i>
+      <div class="flex-grow-1">
+        <template x-if="!fallbackQr">
+          <span><strong>Mail konnte nicht verschickt werden.</strong> Bitte den folgenden Link manuell übermitteln:</span>
+        </template>
+        <template x-if="fallbackQr">
+          <span><strong>Anmelde-Link für ein Konto ohne Zugangsdaten.</strong>
+            Die Person scannt den QR-Code oder öffnet den Link, legt E-Mail und
+            Passwort fest und ist danach wieder angemeldet. Der Link gilt einmal.</span>
+        </template>
+        <div class="mt-2" x-show="fallbackQr"><img :src="fallbackQr" alt="QR-Code des Anmelde-Links" width="180" height="180" class="border rounded bg-white p-1"></div>
+        <div class="input-group mt-2">
+          <input type="text" class="form-control font-monospace" :value="fallbackLink" readonly>
+          <button class="btn btn-outline-secondary" @click="navigator.clipboard.writeText(fallbackLink)">Kopieren</button>
+          <button class="btn btn-outline-secondary" @click="fallbackLink = null; fallbackQr = null">Schließen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Benutzer</th>
+            <th class="d-none d-md-table-cell">E-Mail</th>
+            <th class="d-mobile-hide">Rolle</th>
+            <th class="d-mobile-hide">Status</th>
+            <th class="d-mobile-hide">Erstellt</th>
+            <th class="text-end">Aktionen</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="u in users" :key="u.id">
+            <tr :class="u.deleted_at ? 'text-muted' : ''">
+              <td class="text-break">
+                <strong x-text="u.display_name"></strong>
+                <span class="badge d-sm-none ms-1" :class="u.role === 'teacher' ? 'text-bg-secondary' : 'text-bg-primary'" x-text="roleLabel(u.role)"></span>
+                <span class="badge text-bg-dark d-sm-none ms-1" x-show="u.mfa_enabled">2FA</span>
+                <div class="d-md-none small text-muted" x-text="u.email || '—'"></div>
+              </td>
+              <td class="d-none d-md-table-cell text-break" x-text="u.email || '—'"></td>
+              <td class="d-mobile-hide">
+                <span class="badge" :class="u.role === 'teacher' ? 'text-bg-secondary' : 'text-bg-primary'" x-text="roleLabel(u.role)"></span>
+              </td>
+              <td class="d-mobile-hide">
+                <span class="badge text-bg-danger" x-show="u.deleted_at">gelöscht</span>
+                <span class="badge text-bg-warning" x-show="!u.deleted_at && u.is_pending">Einladung offen</span>
+                <span class="badge text-bg-success" x-show="!u.deleted_at && !u.is_pending && u.is_active">aktiv</span>
+                <span class="badge text-bg-secondary" x-show="!u.deleted_at && !u.is_pending && !u.is_active">inaktiv</span>
+                <span class="badge text-bg-warning" x-show="!u.deleted_at && u.is_credentialless"
+                      title="Selbst registriert ohne E-Mail/Passwort — Anmelden nur in der laufenden Sitzung">ohne Zugangsdaten</span>
+                <span class="badge text-bg-light border" x-show="u.signup_code_id"
+                      title="Über einen Einladungscode registriert">Einladungscode</span>
+                <span class="badge text-bg-info" x-show="u.is_iserv_linked"
+                      title="Anmeldung über IServ möglich">IServ</span>
+                <span class="badge text-bg-dark" x-show="u.mfa_enabled" data-hs="mfa-badge"
+                      title="Zwei-Faktor-Anmeldung für den Admin-Bereich eingerichtet"><i class="bi bi-shield-lock"></i> 2FA</span>
+                <span class="badge text-bg-light border border-dark" x-show="u.mfa_required && u.role !== 'teacher'"
+                      title="Zwei-Faktor-Anmeldung ist für dieses Konto Pflicht">2FA Pflicht</span>
+              </td>
+              <td class="d-mobile-hide" x-text="formatDate(u.created_at)"></td>
+              <td class="text-end">
+                <div class="dropdown">
+                  <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown">
+                    <i class="bi bi-three-dots"></i>
+                  </button>
+                  <ul class="dropdown-menu dropdown-menu-end">
+                    <li><button class="dropdown-item" @click="openEdit(u)" x-show="!u.deleted_at"><i class="bi bi-pencil"></i> Bearbeiten</button></li>
+                    <li><button class="dropdown-item" @click="toggleRole(u)" x-show="!u.deleted_at"><i class="bi bi-shield"></i> Rolle wechseln</button></li>
+                    <li><button class="dropdown-item" @click="toggleActive(u)" x-show="!u.deleted_at">
+                      <i class="bi" :class="u.is_active ? 'bi-pause-circle' : 'bi-play-circle'"></i>
+                      <span x-text="u.is_active ? 'Deaktivieren' : 'Aktivieren'"></span>
+                    </button></li>
+                    <li><button class="dropdown-item" @click="resetPassword(u)" x-show="!u.deleted_at">
+                      <i class="bi" :class="u.email ? 'bi-key' : 'bi-qr-code'"></i>
+                      <span x-text="u.email ? 'Passwort-Reset' : 'Anmelde-Link erzeugen'"></span>
+                    </button></li>
+                    <li><button class="dropdown-item" @click="resendInvite(u)" x-show="u.is_pending && !u.deleted_at"><i class="bi bi-envelope"></i> Einladung erneut</button></li>
+                    <li x-show="u.role !== 'teacher' && !u.deleted_at && (mfaPolicy !== 'off' || u.mfa_required)">
+                      <button class="dropdown-item" @click="toggleMfaRequired(u)" data-hs="mfa-required-toggle">
+                        <i class="bi" :class="u.mfa_required ? 'bi-toggle-on' : 'bi-toggle-off'"></i>
+                        <span x-text="u.mfa_required ? '2FA Pflicht aufheben' : '2FA Pflicht'"></span>
+                      </button>
+                    </li>
+                    <li x-show="u.mfa_enabled && u.id !== currentUserId && !u.deleted_at">
+                      <button class="dropdown-item" @click="resetMfa(u)" data-hs="mfa-reset">
+                        <i class="bi bi-shield-x"></i> 2FA zurücksetzen
+                      </button>
+                    </li>
+                    <li x-show="u.is_iserv_linked && !u.deleted_at">
+                      <button class="dropdown-item" @click="unlinkIserv(u)" data-hs="iserv-unlink">
+                        <i class="bi bi-link-45deg"></i> IServ-Verknüpfung lösen
+                      </button>
+                    </li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><button class="dropdown-item text-danger" @click="deleteUser(u)" x-show="!u.deleted_at"><i class="bi bi-trash"></i> Löschen</button></li>
+                  </ul>
+                </div>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="users.length === 0">
+            <td colspan="7" class="text-center text-muted py-3">Keine Benutzer in dieser Ansicht.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Invite-Modal -->
+  {# :style statt x-show+inline: x-show entfernt nur die `display:none`-
+     Inline-Eigenschaft beim Zeigen, danach gilt Bootstraps `.modal`-Klasse
+     die selbst `display:none` setzt -> Modal bleibt unsichtbar. #}
+  <div class="modal" tabindex="-1" x-cloak
+       :style="inviteOpen ? 'display:block;background:rgba(0,0,0,.5);' : 'display:none'">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Lehrkraft einladen</h5>
+          <button type="button" class="btn-close" @click="closeInvite()"></button>
+        </div>
+        <form @submit.prevent="submitInvite()">
+          <div class="modal-body">
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <div class="form-floating">
+                  <input type="text" class="form-control" x-model="invite.first_name" required>
+                  <label>Vorname</label>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="form-floating">
+                  <input type="text" class="form-control" x-model="invite.last_name" required>
+                  <label>Nachname</label>
+                </div>
+              </div>
+            </div>
+            <div class="form-floating mb-3">
+              <input type="email" class="form-control" x-model="invite.email" required>
+              <label>E-Mail</label>
+            </div>
+            <div class="form-floating mb-3">
+              <select class="form-select" x-model="invite.role">
+                <option value="teacher">Lehrkraft</option>
+                <option value="admin">Admin (Nutzerverwaltung)</option>
+                {% if user.role == "superadmin" %}<option value="superadmin">Superadmin (alles)</option>{% endif %}
+              </select>
+              <label>Rolle</label>
+            </div>
+            <div class="alert alert-danger py-2" x-show="invite.error" x-text="invite.error"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" @click="closeInvite()">Abbrechen</button>
+            <button type="submit" class="btn btn-primary" :disabled="invite.loading">
+              <span x-show="!invite.loading">Einladung senden</span>
+              <span x-show="invite.loading"><span class="spinner-border spinner-border-sm"></span> sende …</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit-Modal -->
+  <div class="modal" tabindex="-1" x-cloak
+       :style="editOpen ? 'display:block;background:rgba(0,0,0,.5);' : 'display:none'">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">User bearbeiten</h5>
+          <button type="button" class="btn-close" @click="closeEdit()"></button>
+        </div>
+        <form @submit.prevent="submitEdit()">
+          <div class="modal-body">
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <div class="form-floating">
+                  <input type="text" class="form-control" x-model="edit.first_name" required maxlength="80">
+                  <label>Vorname</label>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="form-floating">
+                  <input type="text" class="form-control" x-model="edit.last_name" required maxlength="80">
+                  <label>Nachname</label>
+                </div>
+              </div>
+            </div>
+            <div class="form-floating mb-3">
+              <input type="email" class="form-control" x-model="edit.email" :required="edit.hadEmail">
+              <label>E-Mail (Login)</label>
+            </div>
+            <div class="form-floating mb-3">
+              <select class="form-select" x-model="edit.role">
+                <option value="teacher">Lehrkraft</option>
+                <option value="admin">Admin (Nutzerverwaltung)</option>
+                {% if user.role == "superadmin" %}<option value="superadmin">Superadmin (alles)</option>{% endif %}
+              </select>
+              <label>Rolle</label>
+            </div>
+            <div class="alert alert-danger py-2" x-show="edit.error" x-text="edit.error"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" @click="closeEdit()">Abbrechen</button>
+            <button type="submit" class="btn btn-primary" :disabled="edit.loading">
+              <span x-show="!edit.loading">Speichern</span>
+              <span x-show="edit.loading"><span class="spinner-border spinner-border-sm"></span> speichere …</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+function adminUsers() {
+  return {
+    users: [], status: 'all', fallbackLink: null, fallbackQr: null,
+    currentUserId: {{ user.id | int }},
+    // Bei „off“ wirkt die Pflicht je Konto nicht und das Profil bietet keine
+    // Einrichtung an — dann wird sie gar nicht erst angeboten.
+    mfaPolicy: {{ admin_2fa_policy | tojson }},
+    inviteOpen: false, invite: { first_name: '', last_name: '', email: '', role: 'teacher', loading: false, error: '' },
+    editOpen: false, edit: { id: null, first_name: '', last_name: '', email: '', role: 'teacher', loading: false, error: '' },
+
+    async loadUsers() {
+      const r = await HS.fetch('/api/v1/admin/users?status=' + this.status);
+      const j = await r.json();
+      this.users = j.data;
+    },
+
+    openInvite() { this.invite = { first_name: '', last_name: '', email: '', role: 'teacher', loading: false, error: '' }; this.inviteOpen = true; },
+    closeInvite() { this.inviteOpen = false; },
+
+    async submitInvite() {
+      this.invite.loading = true; this.invite.error = '';
+      try {
+        const r = await HS.fetch('/api/v1/admin/users', {
+          method: 'POST',
+          json: { first_name: this.invite.first_name, last_name: this.invite.last_name, email: this.invite.email, role: this.invite.role, mode: 'invite' },
+        });
+        const j = await r.json();
+        if (!r.ok) { this.invite.error = j.error?.message || 'Fehler.'; return; }
+        if (!j.data.mail_sent && j.data.invite_link) {
+          this.fallbackLink = j.data.invite_link;
+        }
+        this.closeInvite();
+        await this.loadUsers();
+      } finally {
+        this.invite.loading = false;
+      }
+    },
+
+    openEdit(u) {
+      this.edit = {
+        id: u.id,
+        first_name: u.first_name || '',
+        last_name: u.last_name || '',
+        email: u.email || '',
+        hadEmail: !!u.email,
+        role: u.role || 'teacher',
+        loading: false, error: '',
+      };
+      this.editOpen = true;
+    },
+    roleLabel(r) { return { superadmin: 'Superadmin', admin: 'Admin', teacher: 'Lehrkraft' }[r] || r; },
+    closeEdit() { this.editOpen = false; },
+
+    async submitEdit() {
+      this.edit.loading = true; this.edit.error = '';
+      try {
+        const body = {
+          first_name: this.edit.first_name.trim(),
+          last_name: this.edit.last_name.trim(),
+          role: this.edit.role,
+        };
+        // Konten ohne Zugangsdaten haben keine E-Mail — leer heißt „unverändert“.
+        if (this.edit.email.trim()) body.email = this.edit.email.trim();
+        const r = await HS.fetch(`/api/v1/admin/users/${this.edit.id}`, {
+          method: 'PUT', json: body,
+        });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          this.edit.error = j.error?.message || 'Speichern fehlgeschlagen.';
+          return;
+        }
+        this.closeEdit();
+        await this.loadUsers();
+      } finally {
+        this.edit.loading = false;
+      }
+    },
+
+    async toggleRole(u) {
+      const next = u.role === 'admin' ? 'teacher' : 'admin';
+      if (!confirm(`Rolle von ${u.display_name} auf "${next}" setzen?`)) return;
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}`, { method: 'PUT', json: { role: next } });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return alert(j.error?.message || 'Fehler.');
+      }
+      await this.loadUsers();
+    },
+
+    async toggleActive(u) {
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}`, { method: 'PUT', json: { is_active: !u.is_active } });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return alert(j.error?.message || 'Fehler.');
+      }
+      await this.loadUsers();
+    },
+
+    async resetPassword(u) {
+      const frage = u.email
+        ? `Passwort-Reset für ${u.display_name} auslösen?`
+        : `Anmelde-Link für ${u.display_name} erzeugen?`;
+      if (!confirm(frage)) return;
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}/reset`, { method: 'POST' });
+      const j = await r.json();
+      if (!j.data?.mail_sent && j.data?.reset_link) {
+        this.fallbackLink = j.data.reset_link;
+        this.fallbackQr = j.data.reset_qr || null;
+      } else {
+        alert('Reset-Mail wurde verschickt.');
+      }
+    },
+
+    async resendInvite(u) {
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}/invite/resend`, { method: 'POST' });
+      const j = await r.json();
+      if (!j.data?.mail_sent && j.data?.invite_link) {
+        this.fallbackLink = j.data.invite_link;
+      } else {
+        alert('Einladung wurde erneut verschickt.');
+      }
+    },
+
+    async toggleMfaRequired(u) {
+      const next = !u.mfa_required;
+      const frage = next
+        ? `Zwei-Faktor-Anmeldung für ${u.display_name} zur Pflicht machen? Ohne Einrichtung kommt das Konto dann nicht mehr in den Admin-Bereich.`
+        : `Pflicht zur Zwei-Faktor-Anmeldung für ${u.display_name} aufheben?`;
+      if (!confirm(frage)) return;
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}`, { method: 'PUT', json: { mfa_required: next } });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return alert(j.error?.message || 'Fehler.');
+      }
+      await this.loadUsers();
+    },
+
+    async resetMfa(u) {
+      if (!confirm(`Zwei-Faktor-Anmeldung von ${u.display_name} zurücksetzen? Secret und Wiederherstellungscodes werden gelöscht; das Konto muss sie neu einrichten.`)) return;
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}/2fa`, { method: 'DELETE' });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return alert(j.error?.message || 'Fehler.');
+      }
+      await this.loadUsers();
+    },
+
+    async unlinkIserv(u) {
+      if (!confirm(`IServ-Verknüpfung von ${u.display_name} lösen? Die Anmeldung läuft danach über E-Mail und Passwort.`)) return;
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}/iserv`, { method: 'DELETE' });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return alert(j.error?.message || 'Fehler.');
+      }
+      await this.loadUsers();
+    },
+
+    async deleteUser(u) {
+      if (!confirm(`User ${u.display_name} löschen? (Soft-Delete, kann nicht zurückgenommen werden)`)) return;
+      const r = await HS.fetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return alert(j.error?.message || 'Fehler.');
+      }
+      await this.loadUsers();
+    },
+
+    formatDate(iso) { if (!iso) return '—'; try { return new Date(iso).toLocaleDateString('de-DE'); } catch { return iso; } },
+  };
+}
+</script>
+{% endblock %}

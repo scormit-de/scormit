@@ -1,0 +1,875 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+<main class="container py-4" style="max-width: 900px;"
+      x-data="adminSettings()" x-init="load()">
+
+  <h1 class="h3 mb-4"><i class="bi bi-sliders"></i> System-Einstellungen</h1>
+
+  <!-- Stats -->
+  <div class="row g-3 mb-4">
+    <div class="col-sm-4">
+      <div class="card text-center">
+        <div class="card-body">
+          <div class="display-6" x-text="stats.user_count"></div>
+          <small class="text-muted">Benutzer</small>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-4">
+      <div class="card text-center">
+        <div class="card-body">
+          <div class="display-6" x-text="stats.course_count"></div>
+          <small class="text-muted">Kurse</small>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-4">
+      <div class="card text-center">
+        <div class="card-body">
+          <div class="display-6" x-text="stats.version_count"></div>
+          <small class="text-muted">Kursversionen</small>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="alert alert-success py-2" x-show="saved" x-cloak style="display:none;"><i class="bi bi-check-circle"></i> Gespeichert.</div>
+  <div class="alert alert-danger py-2" x-show="error" x-text="error"></div>
+
+  <!-- App-Icon -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">App-Icon</h2>
+      <p class="small text-muted">
+        Wird im Tab, auf dem Home-Bildschirm (PWA) und in der Navbar verwendet.
+        Lade ein quadratisches PNG (idealerweise 512&times;512). Daraus generiert
+        der Server die vier Pflichtgrößen (192, 512, 512-maskable, 180-Apple).
+        Aktuelles Icon bleibt nach Container-Rebuild erhalten.
+      </p>
+      <div class="d-flex align-items-center gap-3 mb-3">
+        <img src="/branding/icon-192.png" alt="" width="64" height="64" class="rounded border"
+             :key="iconCacheBuster">
+        <div>
+          <input type="file" class="form-control form-control-sm" accept="image/png" x-ref="iconFile">
+          <small class="text-muted">PNG, max 5&nbsp;MB.</small>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-sm" @click="uploadIcon()" :disabled="iconUploading">
+        <span x-show="!iconUploading"><i class="bi bi-upload"></i> Icon hochladen</span>
+        <span x-show="iconUploading"><span class="spinner-border spinner-border-sm"></span> uploade…</span>
+      </button>
+      <button class="btn btn-outline-danger btn-sm ms-2" @click="resetIcon()">
+        Auf Standard zurücksetzen
+      </button>
+      <div class="alert alert-success py-2 mt-3" x-show="iconMessage" x-cloak style="display:none;" x-text="iconMessage"></div>
+      <div class="alert alert-danger py-2 mt-3" x-show="iconError" x-cloak style="display:none;" x-text="iconError"></div>
+    </div>
+  </div>
+
+  <!-- Branding -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Branding &amp; Adresse</h2>
+      <div class="row g-2">
+        <div class="col-md-6">
+          <label class="form-label small">Adresse der App</label>
+          <input type="text" class="form-control" x-model="form.share_host"
+                 @input="hostMismatch = ''" placeholder="scormit.example.org">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small">App-Name (Anzeige)</label>
+          <input type="text" class="form-control" x-model="form.app_name" maxlength="80">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small">Akzentfarbe</label>
+          <input type="color" class="form-control form-control-color w-100" x-model="form.theme_color">
+        </div>
+      </div>
+      <div class="alert alert-warning mt-3 mb-0" role="alert" x-show="hostMismatch" x-cloak style="display:none;">
+        <p class="mb-2">
+          <i class="bi bi-exclamation-triangle"></i>
+          <strong>Adresse weicht ab.</strong>
+          <span x-text="hostMismatch"></span>
+        </p>
+        <button class="btn btn-warning btn-sm" type="button" @click="saveBranding(true)">
+          Adresse stimmt, trotzdem speichern
+        </button>
+      </div>
+      <button class="btn btn-primary mt-3" @click="saveBranding()" :disabled="!loaded">
+        Speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- Mail -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">SMTP-Mailversand</h2>
+      <p class="small text-muted">
+        Status: <span x-show="form.mail_configured" class="badge text-bg-success">konfiguriert</span>
+        <span x-show="!form.mail_configured" class="badge text-bg-warning">nicht konfiguriert</span>
+      </p>
+      <div class="row g-2">
+        <div class="col-md-8">
+          <label class="form-label small">SMTP-Host</label>
+          <input type="text" class="form-control" x-model="form.mail_host" placeholder="smtp.example.com">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small">Port</label>
+          <input type="number" class="form-control" x-model.number="form.mail_port" placeholder="587">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small" for="mailsec">Verschlüsselung</label>
+          <select class="form-select" id="mailsec" x-model="form.mail_security">
+            <option value="starttls">STARTTLS (Standard, meist Port 587)</option>
+            <option value="ssl">SSL/TLS (meist Port 465)</option>
+            <option value="none">keine (nur Relay im eigenen Netz, meist Port 25)</option>
+          </select>
+        </div>
+        <div class="col-md-6 d-flex align-items-end">
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" x-model="form.mail_auth" id="mailauth">
+            <label class="form-check-label" for="mailauth">Anmeldung mit Benutzer und Passwort</label>
+          </div>
+        </div>
+        <div class="col-12" x-show="form.mail_security === 'none'" x-cloak>
+          <div class="alert alert-warning py-2 small mb-0">
+            <i class="bi bi-exclamation-triangle"></i>
+            Ohne Verschlüsselung gehen Mails und ggf. Zugangsdaten im Klartext
+            über das Netz. Nur für einen Mailrelay im eigenen Netz gedacht,
+            nicht für einen Mailanbieter im Internet.
+          </div>
+        </div>
+        <div class="col-md-6" x-show="form.mail_auth">
+          <label class="form-label small">Benutzer</label>
+          <input type="text" class="form-control" x-model="form.mail_user">
+        </div>
+        <div class="col-md-6" x-show="form.mail_auth">
+          <label class="form-label small">Passwort / API-Key (leer = unverändert)</label>
+          <input type="password" class="form-control" x-model="form.mail_password" placeholder="—">
+        </div>
+        <div class="col-12 small text-muted" x-show="!form.mail_auth" x-cloak>
+          Ohne Anmeldung: Der Mailserver muss Mails von dieser Instanz anhand
+          ihrer Adresse annehmen. Beim Speichern werden hinterlegter Benutzer
+          und Passwort gelöscht.
+        </div>
+        <div class="col-md-8">
+          <label class="form-label small">Absenderadresse</label>
+          <input type="email" class="form-control" x-model="form.mail_from">
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3" @click="saveMail()">Mail-Einstellungen speichern</button>
+
+      <hr class="my-4">
+
+      <h3 class="h6">Live-Test</h3>
+      <p class="small text-muted">
+        Sendet eine Test-Mail mit den <strong>aktuell gespeicherten</strong> SMTP-Werten.
+        Speichere also zuerst Änderungen, bevor du testest.
+      </p>
+      <div class="row g-2">
+        <div class="col-md-8">
+          <label class="form-label small">Test-Empfänger</label>
+          <input type="email" class="form-control" x-model="mailTestTo" placeholder="name@example.org">
+        </div>
+        <div class="col-md-4 d-flex align-items-end">
+          <button class="btn btn-outline-primary w-100" type="button" @click="sendTestMail()" :disabled="mailTesting">
+            <span x-show="!mailTesting"><i class="bi bi-send"></i> Test senden</span>
+            <span x-show="mailTesting"><span class="spinner-border spinner-border-sm"></span> sende…</span>
+          </button>
+        </div>
+      </div>
+      <div class="alert alert-success py-2 mt-3" x-show="mailTestResult && mailTestResult.sent" x-cloak style="display:none;">
+        <i class="bi bi-check-circle"></i> Test-Mail wurde erfolgreich versendet.
+      </div>
+      <div class="alert alert-danger py-2 mt-3" x-show="mailTestResult && !mailTestResult.sent" x-cloak style="display:none;">
+        <i class="bi bi-exclamation-triangle"></i> <span x-text="mailTestResult?.error"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- IServ-Anmeldung (HTMLShare ADR 0003) -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Anmeldung über IServ</h2>
+      <p class="small text-muted">
+        Status:
+        <span x-show="form.iserv_configured && form.iserv_enabled" class="badge text-bg-success">aktiv</span>
+        <span x-show="form.iserv_configured && !form.iserv_enabled" class="badge text-bg-secondary">konfiguriert, ausgeschaltet</span>
+        <span x-show="!form.iserv_configured" class="badge text-bg-warning">nicht konfiguriert</span>
+      </p>
+
+      <div class="row g-2">
+        <div class="col-12">
+          <label class="form-label small">IServ-Adresse</label>
+          <input type="url" class="form-control" x-model="form.iserv_issuer"
+                 placeholder="https://schule.example.org">
+          <div class="form-text">Ohne Pfad — die Endpunkte findet die App selbst.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small">Client-ID</label>
+          <input type="text" class="form-control" x-model="form.iserv_client_id">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small">Client-Secret (leer = unverändert)</label>
+          <input type="password" class="form-control" x-model="form.iserv_client_secret"
+                 :placeholder="form.iserv_client_secret_set ? 'hinterlegt' : '—'">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small">Kennzeichen für Lehrkräfte</label>
+          <input type="text" class="form-control" x-model="form.iserv_teacher_markers"
+                 placeholder="lehrer,teacher,kollegium">
+          <div class="form-text">
+            Kommagetrennt. Ein Konto gilt als Lehrkraft, wenn eine IServ-Rolle
+            oder -Gruppe eines dieser Wörter enthält.
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-2 mt-1">
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="iservEnabled" x-model="form.iserv_enabled">
+            <label class="form-check-label" for="iservEnabled">
+              Anmeldung über IServ einschalten
+              <span class="text-muted small d-block">Zeigt den IServ-Knopf auf der Anmeldeseite.</span>
+            </label>
+          </div>
+          <div class="form-check form-switch mt-2">
+            <input class="form-check-input" type="checkbox" id="iservAuto" x-model="form.iserv_autocreate">
+            <label class="form-check-label" for="iservAuto">
+              Lehrkräfte ohne Konto automatisch anlegen
+              <span class="text-muted small d-block">
+                Wer die obigen Kennzeichen mitbringt, bekommt beim ersten
+                Anmelden ein Konto mit der Rolle Lehrkraft. Admin-Rechte
+                vergibt IServ nie.
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-primary" @click="saveIserv()">IServ-Einstellungen speichern</button>
+        <button class="btn btn-outline-primary" type="button" @click="testIserv()" :disabled="iservTesting">
+          <span x-show="!iservTesting"><i class="bi bi-plug"></i> Verbindung prüfen</span>
+          <span x-show="iservTesting"><span class="spinner-border spinner-border-sm"></span> prüfe…</span>
+        </button>
+      </div>
+
+      <div class="alert alert-success py-2 mt-3" x-show="iservTest && iservTest.ok" x-cloak style="display:none;">
+        <i class="bi bi-check-circle"></i> <span x-text="iservTest?.message"></span>
+      </div>
+      <div class="alert alert-danger py-2 mt-3" x-show="iservTest && !iservTest.ok" x-cloak style="display:none;">
+        <i class="bi bi-exclamation-triangle"></i> <span x-text="iservTest?.message"></span>
+      </div>
+      <div class="alert alert-warning py-2 mt-3" x-show="iservTest && iservTest.scope_warning" x-cloak style="display:none;">
+        <i class="bi bi-exclamation-triangle"></i> <span x-text="iservTest?.scope_warning"></span>
+      </div>
+
+      <hr class="my-4">
+
+      <h3 class="h6">Was in IServ einzutragen ist</h3>
+      <p class="small text-muted">
+        Unter <em>Verwaltung → System → Single-Sign-on → OAuth-Clients</em> einen
+        Client anlegen. Diese Angaben müssen dort exakt so stehen:
+      </p>
+      <dl class="row small mb-0">
+        <dt class="col-sm-4">Weiterleitungs-URI</dt>
+        <dd class="col-sm-8">
+          <code x-text="form.iserv_redirect_uri"></code>
+          <button class="btn btn-link btn-sm p-0 ms-1" type="button"
+                  @click="copy(form.iserv_redirect_uri)">kopieren</button>
+        </dd>
+        <dt class="col-sm-4">Scopes</dt>
+        <dd class="col-sm-8"><code x-text="form.iserv_scopes"></code></dd>
+        <dt class="col-sm-4">Grant-Typ</dt>
+        <dd class="col-sm-8">nur „Autorisierungs-Code" — alle anderen abschalten</dd>
+        <dt class="col-sm-4">Client-Typ</dt>
+        <dd class="col-sm-8">Vertraulich</dd>
+        <dt class="col-sm-4">Vertrauenswürdig</dt>
+        <dd class="col-sm-8">Ja (erspart den Zustimmungsdialog bei jeder Anmeldung)</dd>
+        <dt class="col-sm-4">Gruppen / Rollen</dt>
+        <dd class="col-sm-8">auf das Kollegium beschränken</dd>
+      </dl>
+    </div>
+  </div>
+
+  <!-- Token-TTL -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Token-Gültigkeitsdauer</h2>
+      <p class="small text-muted">Wirkt für neu erstellte Einladungs- und Reset-Links.</p>
+      <div class="row g-2">
+        <div class="col-md-6">
+          <label class="form-label small">Einladungs-Link gültig (Stunden)</label>
+          <input type="number" class="form-control" min="1" max="720" x-model.number="form.user_token_invite_ttl_hours">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small">Passwort-Reset-Link gültig (Stunden)</label>
+          <input type="number" class="form-control" min="1" max="720" x-model.number="form.user_token_reset_ttl_hours">
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3"
+              @click="save({user_token_invite_ttl_hours: form.user_token_invite_ttl_hours, user_token_reset_ttl_hours: form.user_token_reset_ttl_hours})">
+        Speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- Registrierung, Startseite, Rechtliches (ADR 0006) -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Registrierung &amp; Rechtliches</h2>
+      <p class="small text-muted">
+        Für eine Instanz zum Ausprobieren oder für Fortbildungen: Personen legen
+        sich mit einem Einladungscode selbst ein Konto an. Für eine Schulinstanz
+        bleibt das in der Regel aus.
+      </p>
+      <div class="form-check form-switch mb-2">
+        <input class="form-check-input" type="checkbox" role="switch" id="signupOn" x-model="form.signup_codes_enabled">
+        <label class="form-check-label" for="signupOn">
+          Selbstregistrierung per Einladungscode erlauben
+          <span class="text-muted small d-block">Codes erzeugst du unter Admin → <a href="/admin/einladungen">Einladungscodes</a>.</span>
+        </label>
+      </div>
+      <div class="mb-3">
+        <label class="form-label small" for="imprintText">Impressum</label>
+        <textarea class="form-control" id="imprintText" rows="5" x-model="form.imprint_text"
+                  placeholder="Leer lassen = keine Impressum-Seite"></textarea>
+      </div>
+      <div class="mb-3">
+        <label class="form-label small" for="privacyText">Datenschutz</label>
+        <textarea class="form-control" id="privacyText" rows="6" x-model="form.privacy_text"
+                  placeholder="Leer lassen = keine Datenschutz-Seite"></textarea>
+        <div class="form-text">Reiner Text, Absätze bleiben erhalten. Erscheint unter /impressum bzw. /datenschutz, als Link auf der Anmeldeseite und in jedem Offline-HTML-Export.</div>
+      </div>
+      <button class="btn btn-primary"
+              @click="save({
+                signup_codes_enabled: !!form.signup_codes_enabled,
+                imprint_text: form.imprint_text || '',
+                privacy_text: form.privacy_text || '',
+              })">
+        Speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- Zwei-Faktor-Anmeldung für den Admin-Bereich (services/mfa.py, Plan 2026-11-06-admin-2fa) -->
+  <div class="card mb-3" id="zwei-faktor" data-hs="mfa-settings">
+    <div class="card-body">
+      <h2 class="h5">Zwei-Faktor-Anmeldung (Admin-Bereich)</h2>
+      <p class="small text-muted">
+        Wer den Admin-Bereich betritt, bestätigt das mit einem Code aus einer
+        Authenticator-App. Die Anmeldung selbst (Passwort, IServ) bleibt unverändert;
+        Lehrkräfte sind nicht betroffen. Eingerichtet wird im eigenen
+        <a href="/profil#zwei-faktor">Profil</a>; in der
+        <a href="/admin/users">Benutzerverwaltung</a> lässt sie sich je Konto zur Pflicht
+        machen oder zurücksetzen.
+      </p>
+      <div class="mb-3">
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="mfaPolicy" id="mfaOff" value="off"
+                 x-model="form.admin_2fa_policy">
+          <label class="form-check-label" for="mfaOff">Aus</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="mfaPolicy" id="mfaOptional" value="optional"
+                 x-model="form.admin_2fa_policy">
+          <label class="form-check-label" for="mfaOptional">Freiwillig für Admins</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="mfaPolicy" id="mfaRequired" value="required"
+                 x-model="form.admin_2fa_policy">
+          <label class="form-check-label" for="mfaRequired">Pflicht für alle Admins</label>
+        </div>
+      </div>
+      <div class="alert alert-info small py-2" x-show="!form.admin_2fa_self_ready" x-cloak>
+        <i class="bi bi-info-circle"></i>
+        Richte zuerst selbst die Zwei-Faktor-Anmeldung im Profil ein.
+        „Pflicht für alle Admins“ lässt sich erst danach wählen.
+      </div>
+      <div class="row g-2">
+        <div class="col-md-6">
+          <label class="form-label small" for="mfaWindow">Bestätigung gilt (Minuten, gleitend)</label>
+          <input type="number" class="form-control" id="mfaWindow" min="5" max="480"
+                 x-model.number="form.admin_2fa_window_minutes">
+        </div>
+      </div>
+      <div class="alert alert-danger py-2 mt-3 mb-0" x-show="mfaError" x-text="mfaError" x-cloak></div>
+      <button class="btn btn-primary mt-3" @click="saveMfa()">Speichern</button>
+    </div>
+  </div>
+
+  <!-- Funktionen -->
+  <div class="card mb-3" data-hs="feature-settings">
+    <div class="card-body">
+      <h2 class="h5">Funktionen</h2>
+      <div class="form-check form-switch mb-2">
+        <input class="form-check-input" type="checkbox" role="switch" id="localLoginOn" x-model="form.local_login_enabled">
+        <label class="form-check-label" for="localLoginOn">
+          Anmeldung mit E-Mail und Passwort für Lehrkräfte
+          <span class="text-muted small d-block">Aus: Lehrkräfte melden sich nur noch über IServ an. Abschalten geht erst, wenn die IServ-Anmeldung eingeschaltet ist. Admins und der Superadmin können sich immer lokal anmelden (Notzugang, wenn IServ ausfällt).</span>
+        </label>
+      </div>
+      <div class="form-check form-switch mb-2">
+        <input class="form-check-input" type="checkbox" role="switch" id="h5pOn" x-model="form.h5p_enabled">
+        <label class="form-check-label" for="h5pOn">
+          H5P-Block
+          <span class="text-muted small d-block" x-show="!form.h5p_available">
+            Ohne <code>H5P_SERVICE_TOKEN</code> in der <code>.env</code> bleibt H5P aus.
+          </span>
+        </label>
+      </div>
+      <div class="mb-3">
+        <label class="form-label small" for="h5pTypes">Freigegebene H5P-Typen (einer pro Zeile)</label>
+        <textarea class="form-control font-monospace" id="h5pTypes" rows="4" x-model="h5pTypesText"></textarea>
+      </div>
+      <fieldset class="mb-3">
+        <legend class="form-label small mb-1">Exportformate</legend>
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="checkbox" id="fmt12" value="scorm12" x-model="form.export_formats">
+          <label class="form-check-label" for="fmt12">SCORM 1.2</label>
+        </div>
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="checkbox" id="fmt2004" value="scorm2004" x-model="form.export_formats">
+          <label class="form-check-label" for="fmt2004">SCORM 2004</label>
+        </div>
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="checkbox" id="fmtHtml" value="html" x-model="form.export_formats">
+          <label class="form-check-label" for="fmtHtml">Offline-HTML</label>
+        </div>
+      </fieldset>
+      <div class="row g-2 mb-3">
+        <div class="col-md-6">
+          <label class="form-label small" for="mediaMax">Max. Größe eines Bildes (MB)</label>
+          <input type="number" class="form-control" id="mediaMax" min="1" max="100" x-model.number="form.media_max_mb">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small" for="mediaAvMax">Max. Größe eines Videos oder einer Audiodatei (MB)</label>
+          <input type="number" class="form-control" id="mediaAvMax" min="1" max="500" x-model.number="form.media_av_max_mb"
+                 aria-describedby="mediaAvHelp">
+          <div id="mediaAvHelp" class="form-text">Im Nginx Proxy Manager muss <code>client_max_body_size</code> mindestens so groß sein.</div>
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="backupsOn" x-model="form.backups_enabled">
+            <label class="form-check-label" for="backupsOn">Konto-Sicherung im Profil anbieten (Export und Einspielen)</label>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="backupsAuto" x-model="form.backup_auto_enabled">
+            <label class="form-check-label" for="backupsAuto">Automatische Sicherungen erlauben</label>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small" for="backupMax">Max. Größe einer Sicherung (MB)</label>
+          <input type="number" class="form-control" id="backupMax" min="10" max="5000" x-model.number="form.backup_max_mb">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small" for="backupDay">Sicherungen je Person und Tag</label>
+          <input type="number" class="form-control" id="backupDay" min="1" max="20" x-model.number="form.backup_max_per_day">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small" for="backupKeep">Sicherung aufbewahren (Tage)</label>
+          <input type="number" class="form-control" id="backupKeep" min="1" max="60" x-model.number="form.backup_retention_days">
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="mediaConvert" x-model="form.media_convert_enabled">
+            <label class="form-check-label" for="mediaConvert">Umwandeln von Videos anbieten (kleinere Dateien, kostet Rechenzeit auf dem Server)</label>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small" for="adminTokenDays">Max. Laufzeit von Tokens mit Admin-Rechten (Tage)</label>
+          <input type="number" class="form-control" id="adminTokenDays" min="1" max="30" x-model.number="form.admin_token_max_days">
+        </div>
+      </div>
+      <button class="btn btn-primary"
+              @click="save({
+                local_login_enabled: !!form.local_login_enabled,
+                h5p_enabled: !!form.h5p_enabled,
+                h5p_allowed_types: h5pTypesText.split('\n').map(t => t.trim()).filter(Boolean),
+                export_formats: form.export_formats,
+                media_max_mb: form.media_max_mb,
+                media_av_max_mb: form.media_av_max_mb,
+                media_convert_enabled: !!form.media_convert_enabled,
+                backups_enabled: !!form.backups_enabled,
+                backup_auto_enabled: !!form.backup_auto_enabled,
+                backup_max_mb: form.backup_max_mb,
+                backup_max_per_day: form.backup_max_per_day,
+                backup_retention_days: form.backup_retention_days,
+                admin_token_max_days: form.admin_token_max_days,
+              })">
+        Speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- Git-Spiegel der Kursversionen (ADR 0003, F10) -->
+  <div class="card mb-3" data-hs="git-settings">
+    <div class="card-body">
+      <h2 class="h5">Git-Spiegel</h2>
+      <p class="small text-muted">
+        Jede gespeicherte Kursversion landet zusätzlich als JSON in einem Git-Repository im
+        Daten-Volume. Optional pusht Scormit dorthin weiter, z.&nbsp;B. an die eigene Gitea.
+      </p>
+      <div class="form-check form-switch mb-2">
+        <input class="form-check-input" type="checkbox" role="switch" id="gitOn" x-model="form.git_mirror_enabled">
+        <label class="form-check-label" for="gitOn">Versionen nach Git spiegeln</label>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-md-7">
+          <label class="form-label small" for="gitRemote">Remote (optional)</label>
+          <input type="url" class="form-control" id="gitRemote" x-model="form.git_remote_url" placeholder="https://gitea.example.org/scormit/kurse.git">
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small" for="gitToken">Zugangstoken</label>
+          <input type="password" class="form-control" id="gitToken" x-model="form.git_remote_token" autocomplete="new-password"
+                 :placeholder="form.git_remote_token_set ? 'hinterlegt – leer lassen = unverändert' : ''">
+        </div>
+      </div>
+      <p class="small mb-3" x-show="form.git_push_status" x-cloak data-hs="git-push-status"
+         :class="form.git_push_status?.ok ? 'text-success' : 'text-danger'">
+        Letzter Push: <span x-text="form.git_push_status?.ok ? 'erfolgreich' : 'fehlgeschlagen'"></span>
+        <span x-text="form.git_push_status?.at ? '(' + new Date(form.git_push_status.at).toLocaleString('de-DE') + ')' : ''"></span>
+        <span x-show="!form.git_push_status?.ok" x-text="'– ' + (form.git_push_status?.message || '')"></span>
+      </p>
+      <button class="btn btn-primary"
+              @click="save({git_mirror_enabled: !!form.git_mirror_enabled, git_remote_url: form.git_remote_url || '', git_remote_token: form.git_remote_token || ''})">
+        Speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- HTML-Share-Anbindung (ADR 0006, Stufe 6) -->
+  <div class="card mb-3" data-hs="htmlshare-settings">
+    <div class="card-body">
+      <h2 class="h5">HTML-Share</h2>
+      <p class="small text-muted">
+        Verbindung zur HTML-Share-Instanz, in der die Pakete abgespielt werden. Den Partner-Schlüssel
+        (<code>sk_partner_…</code>) legt der HTML-Share-Admin unter „Partner-Apps“ an. Welche Lehrkraft
+        mit welchem HTML-Share-Konto verbunden ist, regeln die Admins unter
+        <a href="/admin/htmlshare">Admin → HTML-Share-Konten</a>.
+      </p>
+      <div class="row g-2 mb-3">
+        <div class="col-md-7">
+          <label class="form-label small" for="hsUrl">Adresse</label>
+          <input type="url" class="form-control" id="hsUrl" x-model="form.htmlshare_url" placeholder="https://share.example.org">
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small" for="hsKey">Partner-Schlüssel</label>
+          <input type="password" class="form-control" id="hsKey" x-model="form.htmlshare_partner_key" autocomplete="new-password"
+                 :placeholder="form.htmlshare_partner_key_set ? 'hinterlegt – leer lassen = unverändert' : ''">
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary"
+                @click="save({htmlshare_url: form.htmlshare_url || '', htmlshare_partner_key: form.htmlshare_partner_key || ''})">
+          Speichern
+        </button>
+        <button class="btn btn-outline-secondary" type="button" @click="checkHtmlShare()" :disabled="hsBusy" data-hs="htmlshare-check">
+          <i class="bi bi-plug"></i> Verbindung prüfen
+        </button>
+      </div>
+      <div class="alert small mt-3 mb-0" :class="hsOk ? 'alert-success' : 'alert-danger'" x-show="hsMsg" x-cloak x-text="hsMsg" role="status"></div>
+    </div>
+  </div>
+
+  <!-- Audit-Log: Löschfrist (services/audit.py) -->
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h5">Audit-Log</h2>
+      <p class="small text-muted">
+        Das Audit-Log hält fest, wer wann was getan hat, samt IP-Adresse und Browser-Kennung.
+        Einträge, die älter als die Frist sind, löscht der nächtliche Aufräumlauf.
+        <strong>0 = nie löschen.</strong>
+      </p>
+      <div class="row g-2">
+        <div class="col-md-6">
+          <label class="form-label small" for="auditDays">Einträge löschen nach (Tage)</label>
+          <input type="number" class="form-control" id="auditDays" min="0" max="3650"
+                 x-model.number="form.audit_retention_days">
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3"
+              @click="save({audit_retention_days: form.audit_retention_days || 0})">
+        Speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- API-Token-Default-TTL -->
+  <div class="card">
+    <div class="card-body">
+      <h2 class="h5">API-Tokens</h2>
+      <p class="small text-muted">
+        Mit API-Tokens arbeiten Werkzeuge (z.&nbsp;B. GitHub Actions) über die REST-API.
+        Ausschalten verhindert neue Tokens und weist vorhandene ab, löscht sie aber nicht:
+        Nach dem Wiedereinschalten gelten sie wieder (sofern nicht abgelaufen oder widerrufen).
+      </p>
+      <div class="form-check form-switch mb-3">
+        <input class="form-check-input" type="checkbox" role="switch" id="apiTokensOn" x-model="form.api_tokens_enabled">
+        <label class="form-check-label" for="apiTokensOn">API-Tokens erlauben</label>
+      </div>
+      <div class="form-check form-switch mb-1">
+        <input class="form-check-input" type="checkbox" role="switch" id="mcpOn"
+               x-model="form.mcp_enabled" :disabled="!form.api_tokens_enabled">
+        <label class="form-check-label" for="mcpOn">MCP-Endpunkt für KI-Assistenten erlauben</label>
+      </div>
+      <p class="small text-muted mb-3">
+        Unter <code>/api/v1/mcp</code> arbeiten KI-Assistenten (z.&nbsp;B. Claude Code) mit dem
+        Token einer Lehrkraft an deren Kursen: bauen, prüfen, exportieren, an HTML-Share senden,
+        kopieren, in den Papierkorb legen, Sicherung anfordern. Kursinhalte gehen dabei an den
+        KI-Anbieter, nur auf Wunsch der Lehrkraft. Wirkt nur, solange API-Tokens erlaubt sind.
+      </p>
+      <p class="small text-muted">
+        Die Gültigkeitsdauer ist der vorbelegte Wert in der Create-Form unter
+        „Einstellungen → API-Tokens". Erlaubt 1 bis 3650 Tage.
+      </p>
+      <div class="row g-2">
+        <div class="col-md-6">
+          <label class="form-label small">Default-Gültigkeitsdauer neuer Tokens (Tage)</label>
+          <input type="number" class="form-control" min="1" max="3650"
+                 x-model.number="form.api_token_default_ttl_days">
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3"
+              @click="save({api_tokens_enabled: !!form.api_tokens_enabled, mcp_enabled: !!form.mcp_enabled, api_token_default_ttl_days: form.api_token_default_ttl_days})">
+        Speichern
+      </button>
+    </div>
+  </div>
+</main>
+
+<script>
+function adminSettings() {
+  return {
+    form: {
+      share_host: '', app_name: '', theme_color: '#0d6efd',
+      mail_host: '', mail_port: 587, mail_user: '', mail_password: '',
+      mail_from: '', mail_security: 'starttls', mail_auth: true, mail_configured: false,
+      user_token_invite_ttl_hours: 168, user_token_reset_ttl_hours: 168,
+      api_token_default_ttl_days: 365,
+      iserv_enabled: false, iserv_issuer: '', iserv_client_id: '',
+      iserv_client_secret: '', iserv_client_secret_set: false,
+      iserv_autocreate: false, iserv_teacher_markers: '', iserv_configured: false,
+      iserv_redirect_uri: '', iserv_scopes: '', local_login_enabled: true,
+      signup_codes_enabled: false, imprint_text: '', privacy_text: '',
+      audit_retention_days: 0, api_tokens_enabled: true, admin_token_max_days: 30,
+      mcp_enabled: false, h5p_enabled: true, h5p_available: false, h5p_allowed_types: [],
+      export_formats: ['scorm12', 'scorm2004', 'html'], media_max_mb: 10, media_av_max_mb: 100, media_convert_enabled: true, backups_enabled: true, backup_auto_enabled: true,
+      backup_max_mb: 500, backup_max_per_day: 3, backup_retention_days: 7,
+      git_mirror_enabled: true, git_remote_url: '', git_remote_token: '', git_remote_token_set: false, git_push_status: null,
+      htmlshare_url: '', htmlshare_partner_key: '', htmlshare_partner_key_set: false,
+      admin_2fa_policy: 'off', admin_2fa_window_minutes: 30, admin_2fa_self_ready: false,
+    },
+    mfaError: '',
+    h5pTypesText: '',
+    stats: { user_count: 0, course_count: 0, version_count: 0 },
+    saved: false, error: '', errorCode: '',
+    // Erst nach erfolgreichem load() wird gespeichert. Sonst gingen die
+    // leeren Vorgaben des Formulars als Werte an den Server.
+    loaded: false,
+    hostMismatch: '',
+    mailTestTo: '', mailTesting: false, mailTestResult: null,
+    iservTesting: false, iservTest: null,
+    iconUploading: false, iconMessage: '', iconError: '', iconCacheBuster: Date.now(),
+
+    async load() {
+      const [s, st] = await Promise.all([
+        HS.fetch('/api/v1/admin/settings').then(r => r.json()),
+        HS.fetch('/api/v1/admin/stats').then(r => r.json()),
+      ]);
+      if (!s || !s.data) {
+        this.error = 'Die Einstellungen konnten nicht geladen werden. Bitte Seite neu laden.';
+        return;
+      }
+      Object.assign(this.form, s.data);
+      // Noch kein Mailserver eingetragen: Anmeldung als üblichen Fall vorschlagen.
+      if (!s.data.mail_host) this.form.mail_auth = true;
+      this.h5pTypesText = (s.data.h5p_allowed_types || []).join('\n');
+      this.stats = st.data;
+      this.loaded = true;
+    },
+
+    hsBusy: false, hsMsg: '', hsOk: false,
+    async checkHtmlShare() {
+      this.hsBusy = true; this.hsMsg = '';
+      const r = await HS.fetch('/api/v1/admin/htmlshare/check', { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      this.hsBusy = false;
+      this.hsOk = r.ok;
+      if (!r.ok) { this.hsMsg = j.error?.message || 'Prüfen fehlgeschlagen.'; return; }
+      const d = j.data;
+      const until = d.expiresAt ? new Date(d.expiresAt).toLocaleDateString('de-DE') : '?';
+      this.hsMsg = `Verbunden als „${d.name}“ (Schlüssel ${d.keyPrefix}…, gültig bis ${until}). `
+        + `Erlaubt: ${(d.actions || []).join(', ') || 'nichts'}. SCORM in HTML-Share: ${d.scormEnabled ? 'an' : 'aus'}.`;
+    },
+    async save(payload) {
+      this.error = ''; this.errorCode = ''; this.saved = false;
+      if (!this.loaded) {
+        this.error = 'Die Einstellungen sind noch nicht geladen. Bitte Seite neu laden.';
+        return false;
+      }
+      const r = await HS.fetch('/api/v1/admin/settings', { method: 'PATCH', json: payload });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        this.error = j.error?.message || 'Speichern fehlgeschlagen.';
+        this.errorCode = j.error?.code || '';
+        return false;
+      }
+      this.saved = true;
+      setTimeout(() => this.saved = false, 2500);
+      await this.load();
+      return true;
+    },
+
+    async saveMfa() {
+      this.mfaError = '';
+      const ok = await this.save({
+        admin_2fa_policy: this.form.admin_2fa_policy,
+        admin_2fa_window_minutes: this.form.admin_2fa_window_minutes || 30,
+      });
+      if (!ok) { this.mfaError = this.error; this.error = ''; }
+    },
+
+    async saveBranding(confirm = false) {
+      const payload = {
+        share_host: this.form.share_host,
+        app_name: this.form.app_name, theme_color: this.form.theme_color,
+      };
+      if (confirm === true) payload.confirm_host_mismatch = true;
+      const ok = await this.save(payload);
+      if (ok) { this.hostMismatch = ''; return; }
+      if (this.errorCode === 'HOST_MISMATCH') {
+        this.hostMismatch = this.error;
+        this.error = '';
+      }
+    },
+
+    async saveMail() {
+      // Nur Felder mit echtem Inhalt senden, sonst würden leere Strings
+      // bestehende DB-Werte überschreiben (das war ein Bug bei vorherigen
+      // Iterationen — User dachte, die Felder wären leer, sie waren aber
+      // nur nicht aus dem Server geladen).
+      const payload = {
+        mail_security: this.form.mail_security || 'starttls',
+        mail_auth: !!this.form.mail_auth,
+      };
+      if (this.form.mail_host)     payload.mail_host = this.form.mail_host.trim();
+      if (this.form.mail_port)     payload.mail_port = parseInt(this.form.mail_port, 10);
+      if (this.form.mail_from)     payload.mail_from = this.form.mail_from.trim();
+      if (this.form.mail_auth) {
+        if (this.form.mail_user)     payload.mail_user = this.form.mail_user.trim();
+        if (this.form.mail_password) payload.mail_password = this.form.mail_password;
+      }
+      await this.save(payload);
+      this.form.mail_password = '';
+    },
+
+    async saveIserv() {
+      // Gleiche Vorsicht wie bei den Mail-Feldern: leere Textfelder heißen
+      // "unverändert", sonst räumt ein Klick die Zugangsdaten ab.
+      const payload = {
+        iserv_enabled: !!this.form.iserv_enabled,
+        iserv_autocreate: !!this.form.iserv_autocreate,
+      };
+      if (this.form.iserv_issuer)          payload.iserv_issuer = this.form.iserv_issuer.trim();
+      if (this.form.iserv_client_id)       payload.iserv_client_id = this.form.iserv_client_id.trim();
+      if (this.form.iserv_client_secret)   payload.iserv_client_secret = this.form.iserv_client_secret.trim();
+      if (this.form.iserv_teacher_markers) payload.iserv_teacher_markers = this.form.iserv_teacher_markers.trim();
+      await this.save(payload);
+      this.form.iserv_client_secret = '';
+    },
+
+    async testIserv() {
+      this.iservTesting = true;
+      this.iservTest = null;
+      try {
+        const r = await HS.fetch('/api/v1/admin/settings/iserv-test', { method: 'POST' });
+        const j = await r.json();
+        this.iservTest = r.ok
+          ? j.data
+          : { ok: false, message: j.error?.message || 'Prüfung fehlgeschlagen.' };
+      } catch (e) {
+        this.iservTest = { ok: false, message: 'Netzwerk-Fehler.' };
+      } finally {
+        this.iservTesting = false;
+      }
+    },
+
+    copy(text) {
+      if (!text) return;
+      navigator.clipboard?.writeText(text);
+    },
+
+    async uploadIcon() {
+      this.iconError = ''; this.iconMessage = '';
+      const file = this.$refs.iconFile.files[0];
+      if (!file) { this.iconError = 'Bitte zuerst ein PNG auswählen.'; return; }
+      this.iconUploading = true;
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        const r = await HS.fetch('/api/v1/admin/settings/icon', { method: 'POST', body: fd });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          this.iconError = j.error?.message || 'Upload fehlgeschlagen.';
+        } else {
+          this.iconMessage = 'Icon aktualisiert. Browser-Reload zeigt neue Version.';
+          this.iconCacheBuster = Date.now();
+          this.$refs.iconFile.value = '';
+        }
+      } finally {
+        this.iconUploading = false;
+      }
+    },
+
+    async resetIcon() {
+      if (!confirm('Custom-Icon entfernen und auf Standard zurücksetzen?')) return;
+      const r = await HS.fetch('/api/v1/admin/settings/icon', { method: 'DELETE' });
+      if (r.ok) {
+        this.iconMessage = 'Custom-Icon entfernt. Standard ist wieder aktiv.';
+        this.iconCacheBuster = Date.now();
+      } else {
+        this.iconError = 'Löschen fehlgeschlagen.';
+      }
+    },
+
+    async sendTestMail() {
+      if (!this.mailTestTo || !this.mailTestTo.includes('@')) {
+        this.mailTestResult = { sent: false, error: 'Bitte eine gültige Empfängeradresse eingeben.' };
+        return;
+      }
+      this.mailTesting = true;
+      this.mailTestResult = null;
+      try {
+        const r = await HS.fetch('/api/v1/admin/settings/mail-test', {
+          method: 'POST', json: { test_to: this.mailTestTo.trim() }
+        });
+        const j = await r.json();
+        if (!r.ok) {
+          this.mailTestResult = { sent: false, error: j.error?.message || 'Test fehlgeschlagen.' };
+        } else {
+          this.mailTestResult = j.data;
+        }
+      } catch (e) {
+        this.mailTestResult = { sent: false, error: 'Netzwerk-Fehler.' };
+      } finally {
+        this.mailTesting = false;
+      }
+    },
+
+    formatBytes(b) {
+      if (!b) return '0 B';
+      const u = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+      return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + ' ' + u[i];
+    },
+  };
+}
+</script>
+{% endblock %}

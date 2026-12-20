@@ -1,0 +1,145 @@
+# Scormit — Aufbau: docs/ARCHITEKTUR.md und docs/adr/0001-stack.md.
+#
+# Diese Datei allein startet App, H5P-Dienst und Datenbank ohne Reverse Proxy
+# (Variante B): Die App spricht HTTP auf ${APP_BIND}:${APP_PORT}, HTTPS macht
+# dein eigener Proxy davor (seine Adresse gehört in TRUSTED_PROXIES).
+# Mit eingebautem Caddy: zusätzlich docker-compose.caddy.yml (Variante A) und
+# docker-compose.tls-dateien.yml (Variante C), eingeschaltet über COMPOSE_FILE
+# in der .env. Anleitung: docs/selfhosting/02-tls-und-proxy.md.
+
+services:
+  app:
+    image: ${SCORMIT_APP_IMAGE:-scormit-app}:${APP_TAG:-local}
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+        APP_VERSION: ${APP_VERSION:-}
+    container_name: ${COMPOSE_PROJECT_NAME:-scormit}-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      APP_NAME: ${APP_NAME:-Scormit}
+      APP_THEME_COLOR: ${APP_THEME_COLOR:-#0d6efd}
+      APP_SECRET: ${APP_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      H5P_SERVICE_URL: http://h5p:8080
+      H5P_SERVICE_TOKEN: ${H5P_SERVICE_TOKEN:-}
+    networks:
+      - internal
+      - h5p
+    ports:
+      # APP_BIND: Adresse des Hosts, auf der der Port lauscht. 127.0.0.1, wenn
+      # der Proxy auf demselben Host läuft; sonst die Adresse im internen Netz.
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8000}:8000"
+    volumes:
+      # Medien, Exporte, Git-Spiegel der Kursversionen, eigene Icons,
+      # Konto-Sicherungen der Lehrkräfte
+      - data:/app/data
+      # Austausch-Ordner mit dem Update-Dienst des Servers (deploy/updater): Die
+      # App schreibt nur request.json, liest releases.json und status.json. Ohne
+      # Dienst bleibt der Ordner leer, und Admin → Updates zeigt den Hinweis dazu.
+      - ${UPDATE_QUEUE_HOST_DIR:-./update-queue}:/app/update-queue
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # H5P-Dienst (ADR 0002): nur im Netz `h5p`, kein Port nach außen, keine
+  # Datenbank. Die App leitet /h5p/* mit H5P_SERVICE_TOKEN weiter.
+  h5p:
+    image: ${SCORMIT_H5P_IMAGE:-scormit-h5p}:${APP_TAG:-local}
+    build: ./h5p-service
+    container_name: ${COMPOSE_PROJECT_NAME:-scormit}-h5p
+    restart: unless-stopped
+    environment:
+      H5P_SERVICE_TOKEN: ${H5P_SERVICE_TOKEN:-}
+      PORT: "8080"
+    networks:
+      - h5p
+      # Nur ausgehend: Inhaltstypen aus dem offiziellen H5P-Hub (api.h5p.org),
+      # installiert ausschließlich durch den Superadmin. Kein Port nach außen.
+      - h5p-egress
+    volumes:
+      - h5p-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:16-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-scormit}-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    networks:
+      - internal
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Tägliches pg_dump ins Volume db-backups, 30 Tage Aufbewahrung. Nur die
+  # Datenbank; die vollständige Sicherung macht scripts/backup.sh
+  # (docs/selfhosting/04-backup-und-restore.md).
+  db-backup:
+    image: postgres:16-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-scormit}-backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB}
+    networks:
+      - internal
+    volumes:
+      - db-backups:/backups
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while true; do
+          ts=$$(date +%Y%m%d-%H%M);
+          echo "[backup] dump $$ts";
+          pg_dump -h db -U $$POSTGRES_USER $$POSTGRES_DB | gzip > /backups/scormit-$$ts.sql.gz;
+          find /backups -name 'scormit-*.sql.gz' -mtime +30 -delete;
+          sleep 86400;
+        done
+
+networks:
+  internal:
+  # Nur app <-> h5p, ohne Weg nach draußen. Der H5P-Dienst hängt nicht in `internal` (keine DB).
+  h5p:
+    internal: true
+  h5p-egress:
+
+volumes:
+  data:
+  h5p-data:
+  db-data:
+  db-backups:

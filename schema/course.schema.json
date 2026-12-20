@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/course.schema.json",
+  "title": "Kurs",
+  "description": "Ein Kurs als ein Dokument (ADR 0003). Die Blockdaten prüft je Typ das Schema in blocks/<typ>.schema.json; dieses Schema prüft nur die Hülle, damit neue Blocktypen ohne Änderung am Kern dazukommen.",
+  "type": "object",
+  "required": ["schemaVersion", "id", "revision", "title", "language", "settings", "theme", "lessons"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/uuid" },
+    "revision": {
+      "description": "Wird bei jeder Änderung des Dokuments um 1 erhöht. Vom Server gesetzt.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "language": {
+      "description": "Sprache des Kurses (BCP 47). Geht ins SCORM-Manifest und ins lang-Attribut des Players.",
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[A-Z]{2})?$",
+      "default": "de"
+    },
+    "settings": { "$ref": "#/$defs/settings" },
+    "theme": { "$ref": "#/$defs/theme" },
+    "lessons": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/lesson" }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "mediaRef": {
+      "description": "Verweis auf ein hochgeladenes Medium (media_assets), hash-benannt.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["navigation", "completion", "passingScore"],
+      "properties": {
+        "navigation": {
+          "description": "free: alle Lektionen frei wählbar. sequential: eine Lektion wird erst nach Abschluss der vorherigen frei (zusätzlich zu gateAfter je Lektion).",
+          "enum": ["free", "sequential"],
+          "default": "sequential"
+        },
+        "completion": {
+          "description": "Wann der Kurs als abgeschlossen gilt. allLessons: alle sichtbaren Blöcke erledigt. passingScore: Bestehensgrenze erreicht.",
+          "enum": ["allLessons", "passingScore"],
+          "default": "allLessons"
+        },
+        "passingScore": {
+          "description": "Bestehensgrenze in Prozent der erreichbaren Punkte. 0 = ohne Bewertung (SCORM meldet nur completed, nie passed/failed).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primaryColor", "font"],
+      "properties": {
+        "primaryColor": { "$ref": "#/$defs/color", "default": "#0d6efd" },
+        "font": {
+          "description": "Schriften liegen im Player-Bundle (keine Web-Fonts aus dem Netz).",
+          "enum": ["system", "atkinson-hyperlegible", "open-sans", "andika"],
+          "default": "system"
+        },
+        "logo": { "$ref": "#/$defs/mediaRef" }
+      }
+    },
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "blocks"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "gateAfter": {
+          "description": "Freischalt-Sperre: Die nächste Lektion wird erst frei, wenn in dieser alle Blöcke mit requiresCompletion erledigt sind.",
+          "type": "boolean",
+          "default": false
+        },
+        "blocks": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/block" }
+        }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "rev", "data"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": {
+          "description": "Name des Blocktyps; muss in der Plugin-Registry stehen (Prüfung im Server, nicht im Schema).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+        },
+        "rev": {
+          "description": "Revision dieses Blocks für If-Match (ADR 0003). Vom Server gesetzt.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "hidden": {
+          "description": "Ausgeblendet: im Editor sichtbar, im Player und Export nicht.",
+          "type": "boolean",
+          "default": false
+        },
+        "requiresCompletion": {
+          "description": "Zählt für gateAfter der Lektion. Bei bewerteten Blöcken heißt erledigt: beantwortet (nicht: richtig).",
+          "type": "boolean",
+          "default": false
+        },
+        "data": {
+          "description": "Inhalt des Blocks, geprüft gegen blocks/<type>.schema.json.",
+          "type": "object"
+        }
+      }
+    }
+  }
+}

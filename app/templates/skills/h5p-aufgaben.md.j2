@@ -1,0 +1,44 @@
+# H5P-Aufgaben anlegen
+
+H5P-Inhalte liegen nicht im Kurs-Dokument, sondern im H5P-Dienst. Ein Block vom
+Typ `h5p` verweist mit `contentId` darauf.
+
+## Ablauf
+1. `list_h5p_types`: Welche Typen sind hier freigegeben und installiert? Je
+   Typ gibt es die Bezeichnung (`library`, z. B. `H5P.MultiChoice 1.16`), eine
+   vereinfachte Struktur und – wo vorhanden – ein gültiges Beispiel.
+2. `create_h5p_content` mit `courseId`, `library`, `title` und `params`.
+   `params` ist der Inhalt (wie `content.json`). Halte dich an die Struktur
+   aus Schritt 1 und nimm das Beispiel als Vorlage.
+3. Die zurückgegebene `contentId` in einen Block setzen: `add_block` mit
+   `type: "h5p"` und `data` nach dem Schema aus `list_block_types`.
+4. `validate_course`, dann `preview_url`: H5P zeigt Fehler oft erst beim
+   Abspielen. Bitte die Lehrkraft, die Aufgabe einmal zu lösen.
+
+## Ändern
+- H5P-Inhalte sind unveränderlich. `update_h5p_content` legt eine **neue**
+  Fassung mit neuer `contentId` an und stellt die Blöcke im Arbeitsstand
+  darauf um. Ältere Versionen des Kurses behalten ihre alte Fassung.
+- `params` ersetzt den Inhalt vollständig. Lies den Stand vorher mit
+  `get_h5p_content` und schicke immer den ganzen Inhalt, nicht nur das
+  geänderte Feld.
+
+## Regeln
+- Nur Typen aus `list_h5p_types`. Andere installiert nur die Administration.
+- Texte in Feldern mit `html: true` sind HTML: einfache Absätze (`<p>…</p>`),
+  keine Skripte, keine fremden Bilder.
+- Lückentexte (`H5P.Blanks`, `H5P.DragText`): Lösungen stehen zwischen
+  Sternchen, Alternativen mit Schrägstrich: `*Hauptstadt/Kapitale*`.
+- Beschriftungen von Knöpfen und Texte für Screenreader (in der Struktur
+  meist Felder mit englischer Vorgabe wie „Check“ oder „Retry“) sind in den
+  Beispielen nicht gesetzt. Setze sie in der Sprache des Kurses, sonst hat
+  ein deutscher Kurs englische Knöpfe.
+- `H5P.DragText`: zusätzliche falsche Wörter stehen im Feld `distractors`,
+  jedes ebenfalls zwischen Sternchen (`*Nebel* *Hagel*`).
+- Meldet der H5P-Dienst einen Fehler, stimmt die Struktur von `params` nicht.
+  Vergleiche mit dem Beispiel; rate keine Felder.
+- `H5P_UNAVAILABLE` heißt: Der H5P-Dienst antwortet gerade nicht. Später noch
+  einmal versuchen und der Lehrkraft Bescheid geben.
+- Für einfache Auswahl-, Lücken-, Zuordnungs- und Sortieraufgaben gibt es
+  eigene Blocktypen (`list_block_types`). Sie sind leichter zu pflegen als
+  H5P; nimm H5P, wenn die Lehrkraft es wünscht oder der Typ nur dort existiert.

@@ -1,0 +1,15 @@
+# Test-Image: Python 3.12 wie in Produktion. Der Quelltext wird mitkopiert,
+# weil der Docker-Host entfernt sein kann (kein Einhängen lokaler Ordner).
+# Aufruf: dev/test.sh [pytest-Argumente]
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends curl git ffmpeg && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+COPY dev/requirements-test.txt /tmp/requirements-test.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-test.txt
+# SCORM-XSDs für die Manifest-Prüfung (nur im Test-Image)
+COPY scripts/fetch-scorm-xsd.sh /tmp/fetch-scorm-xsd.sh
+RUN sh /tmp/fetch-scorm-xsd.sh /xsd
+ENV XSD_DIR=/xsd
+COPY . /src

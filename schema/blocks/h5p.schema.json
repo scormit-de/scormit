@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scormit.local/schema/blocks/h5p.schema.json",
+  "title": "Block h5p",
+  "description": "Verweis auf einen unveränderlichen H5P-Inhalt im H5P-Dienst (ADR 0002). Die H5P-Parameter selbst liegen im Dienst, nicht im Kurs-Dokument.",
+  "x-tracking": "xapi",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contentId", "library", "title", "points"],
+  "properties": {
+    "contentId": {
+      "description": "ID im H5P-Dienst. Jedes Speichern im H5P-Editor erzeugt eine neue ID.",
+      "type": "string",
+      "pattern": "^[0-9a-zA-Z_-]{1,64}$"
+    },
+    "library": {
+      "description": "Hauptbibliothek mit Version, z. B. \"H5P.MultiChoice 1.16\". Muss in h5p_allowed_types stehen.",
+      "type": "string",
+      "pattern": "^H5P\\.[A-Za-z0-9]+ [0-9]+\\.[0-9]+$"
+    },
+    "title": {
+      "description": "Titel aus den H5P-Metadaten; für Kursbaum, Barrierefreiheit (iframe-Titel) und SCORM-Interaktion.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "points": {
+      "description": "Gewicht im Kurs. Das H5P-Ergebnis wird auf diese Punkte skaliert. 0 = unbewertet, nur erledigt.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 1
+    },
+    "completion": {
+      "description": "Wann der Block erledigt ist. xapi: bei answered/completed. seen: sobald sichtbar (für Inhalte ohne Ereignisse).",
+      "enum": ["xapi", "seen"],
+      "default": "xapi"
+    }
+  }
+}

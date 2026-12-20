@@ -1,0 +1,17 @@
+[Unit]
+Description=Scormit %i: Liste der möglichen Versionen aktualisieren
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=scormupd
+Group=scormupd
+ExecStart=/usr/local/bin/scormit-updater %i refresh
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/scormit-updater
+# Stack- und Sicherungsverzeichnis kommen per Drop-in von install.sh dazu.

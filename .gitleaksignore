@@ -1,0 +1,33 @@
+# Bekannte Treffer von gitleaks (detect --no-git), alle einzeln geprüft:
+# Testpasswörter und Testschlüssel in app/tests, feste Testwerte für CI und dev/compose.test.yml,
+# der Platzhalter sk_DEIN_TOKEN in den curl-Beispielen (einstellungen.html).
+# Verschiebt sich eine Zeile, meldet gitleaks sie neu: dann erneut prüfen.
+.github/workflows/ci.yml:generic-api-key:90
+.github/workflows/ci.yml:generic-api-key:91
+docs/api-scopes.md:curl-auth-header:52
+app/templates/einstellungen.html:curl-auth-header:218
+app/templates/einstellungen.html:curl-auth-header:224
+app/tests/conftest.py:generic-api-key:160
+app/tests/test_admin.py:generic-api-key:157
+app/tests/test_admin.py:generic-api-key:200
+app/tests/test_admin.py:generic-api-key:54
+app/tests/test_admin_2fa.py:generic-api-key:143
+app/tests/test_admin_2fa.py:generic-api-key:352
+app/tests/test_bearer_scopes.py:generic-api-key:113
+app/tests/test_bearer_scopes.py:generic-api-key:209
+app/tests/test_offene_punkte.py:generic-api-key:56
+app/tests/test_offene_punkte.py:generic-api-key:58
+app/tests/test_role_scopes_api.py:generic-api-key:44
+app/tests/test_role_scopes_api.py:generic-api-key:91
+app/tests/test_signup.py:generic-api-key:170
+app/tests/test_signup.py:generic-api-key:178
+app/tests/test_signup.py:generic-api-key:184
+app/tests/test_signup.py:generic-api-key:185
+app/tests/test_signup.py:generic-api-key:204
+app/tests/test_signup.py:generic-api-key:305
+app/tests/test_signup.py:generic-api-key:311
+app/tests/test_signup.py:generic-api-key:315
+app/tests/test_signup.py:generic-api-key:356
+app/tests/test_stufe6.py:generic-api-key:23
+dev/compose.test.yml:generic-api-key:26
+dev/compose.test.yml:generic-api-key:27

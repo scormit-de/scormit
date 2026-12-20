@@ -1,0 +1,13 @@
+[
+  { "in": "Satz: $a^2+b^2=c^2$.", "out": [["text", "Satz: "], ["math", "a^2+b^2=c^2"], ["text", "."]] },
+  { "in": "Kein Geld: 5 $ und 10 $", "out": [["text", "Kein Geld: 5 $ und 10 $"]] },
+  { "in": "Preise $5 und $10", "out": [["text", "Preise $5 und $10"]] },
+  { "in": "Escape \\$x\\$ bleibt", "out": [["text", "Escape $x$ bleibt"]] },
+  { "in": "$x$ und $y$", "out": [["math", "x"], ["text", " und "], ["math", "y"]] },
+  { "in": "$\\$ 5$", "out": [["math", "\\$ 5"]] },
+  { "in": "$$x$$", "out": [["text", "$"], ["math", "x"], ["text", "$"]] },
+  { "in": "offen $x", "out": [["text", "offen $x"]] },
+  { "in": "$x $ nicht", "out": [["text", "$x $ nicht"]] },
+  { "in": "$\\frac{1}{2}$", "out": [["math", "\\frac{1}{2}"]] },
+  { "in": "", "out": [] }
+]

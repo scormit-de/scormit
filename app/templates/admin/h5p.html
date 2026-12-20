@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}H5P-Inhaltstypen — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+{# Stufe 5.1 (ADR 0002): Nur der Superadmin installiert Inhaltstypen, nur aus dem
+   offiziellen H5P-Hub und nur, was auf der Freigabeliste steht (Einstellungen). #}
+<main class="container py-4" style="max-width: 900px;" x-data="h5pAdmin()" x-init="load()" data-hs="h5p-admin">
+  <h1 class="h3 mb-3"><i class="bi bi-puzzle"></i> H5P-Inhaltstypen</h1>
+  <p class="small text-body-secondary">
+    Hier stehen die freigegebenen Typen (Freigabeliste unter <a href="/admin/settings">Einstellungen</a>).
+    Installieren lädt den Typ samt Abhängigkeiten aus dem offiziellen H5P-Hub. Lehrkräfte können nur installierte,
+    freigegebene Typen nutzen; hochgeladene .h5p-Dateien bringen keine neuen Bibliotheken mit.
+  </p>
+  <div class="alert alert-warning small" x-show="loaded && !hub" x-cloak>
+    Der H5P-Hub ist gerade nicht erreichbar. Installieren geht erst wieder, wenn der Dienst ins Internet kommt.
+  </div>
+  <div class="alert alert-danger py-2" x-show="error" x-cloak x-text="error"></div>
+  <div class="alert alert-success py-2" x-show="msg" x-cloak x-text="msg"></div>
+
+  <div class="list-group" x-show="loaded" x-cloak>
+    <template x-for="t in types" :key="t.machineName">
+      <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3">
+        <div class="flex-grow-1 min-w-0">
+          <div class="fw-semibold" x-text="t.title"></div>
+          <div class="small text-body-secondary">
+            <code x-text="t.machineName"></code>
+            · <span x-text="t.installed ? 'installiert ' + t.installed : 'nicht installiert'"></span>
+            <template x-if="t.latest && t.installed && t.latest !== t.installed"><span> · neu: <span x-text="t.latest"></span></span></template>
+          </div>
+        </div>
+        <button class="btn btn-sm" :class="t.installed ? 'btn-outline-secondary' : 'btn-primary'"
+                :disabled="busy || !hub || (t.installed && t.latest === t.installed)"
+                @click="install(t)" x-text="t.installed ? (t.latest && t.latest !== t.installed ? 'Aktualisieren' : 'Aktuell') : 'Installieren'"></button>
+      </div>
+    </template>
+  </div>
+</main>
+
+<script>
+function h5pAdmin() {
+  return {
+    types: [], hub: true, loaded: false, busy: false, error: '', msg: '',
+    async load() {
+      const r = await fetch('/api/v1/admin/h5p/libraries', { credentials: 'same-origin' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { this.error = j.error?.message || 'Laden fehlgeschlagen.'; this.loaded = true; return; }
+      this.types = j.data.contentTypes; this.hub = j.data.hubReachable; this.loaded = true;
+    },
+    async install(t) {
+      this.busy = true; this.error = ''; this.msg = '';
+      const r = await HS.fetch('/api/v1/admin/h5p/libraries/' + encodeURIComponent(t.machineName) + '/install', { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      this.busy = false;
+      if (!r.ok) { this.error = j.error?.message || 'Installieren fehlgeschlagen.'; return; }
+      this.msg = t.title + ' ist installiert.';
+      await this.load();
+    },
+  };
+}
+</script>
+{% endblock %}

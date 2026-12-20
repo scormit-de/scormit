@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Berechtigungen — {{ app_name }}{% endblock %}
+{% block body %}
+{% include "_nav.html" %}
+
+<main class="container py-4" style="max-width: 1100px;"
+      x-data="permMatrix()" x-init="load()">
+
+  <h1 class="h3 mb-2"><i class="bi bi-shield-check"></i> Berechtigungen</h1>
+  <p class="text-muted">
+    Hier entscheidest du, welche Rolle welche Scopes nutzen darf. Der
+    Code-Katalog (was es gibt) liegt in <code>app/services/scopes.py</code>;
+    diese Matrix bestimmt, wer was darf. Änderungen wirken sofort —
+    auch für bereits ausgegebene Tokens („Bounded by Role").
+  </p>
+
+  <!-- Sync-Banner -->
+  <div class="alert alert-info" x-show="newInCode.length > 0" x-cloak>
+    <strong><i class="bi bi-info-circle"></i> Neue Scopes im Code:</strong>
+    <span x-text="newInCode.join(', ')"></span> — für Admin schon automatisch
+    geseedet. Bitte für andere Rollen prüfen, ob sie sie auch bekommen sollen.
+  </div>
+  <div class="alert alert-warning" x-show="orphans.length > 0" x-cloak>
+    <strong><i class="bi bi-exclamation-triangle"></i> Verwaiste Scopes:</strong>
+    Diese Scopes existieren nicht mehr im Code-Katalog. Sicher entfernen:
+    <template x-for="o in orphans" :key="o">
+      <span class="ms-2">
+        <code x-text="o"></code>
+        <button class="btn btn-sm btn-outline-danger ms-1" @click="removeOrphan(o)">
+          <i class="bi bi-trash"></i> entfernen
+        </button>
+      </span>
+    </template>
+  </div>
+
+  <div class="alert alert-success py-2" x-show="lastSaved" x-cloak x-text="lastSaved"></div>
+  <div class="alert alert-danger py-2" x-show="error" x-cloak x-text="error"></div>
+
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Scope</th>
+            <th>Beschreibung</th>
+            <template x-for="r in roles" :key="r">
+              <th class="text-center text-capitalize" x-text="r"></th>
+            </template>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="s in scopes" :key="s.key">
+            <tr>
+              <td>
+                <code x-text="s.key"></code>
+                <span class="badge text-bg-warning ms-1" x-show="s.admin_only">admin only</span>
+              </td>
+              <td class="text-muted small" x-text="s.label"></td>
+              <template x-for="r in roles" :key="r + ':' + s.key">
+                <td class="text-center">
+                  <input type="checkbox"
+                         class="form-check-input"
+                         :checked="isGranted(r, s.key)"
+                         :disabled="isLocked(r, s.key)"
+                         @change="toggle(r, s.key, $event.target.checked)">
+                </td>
+              </template>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="text-muted small mt-3">
+    <i class="bi bi-info-circle"></i>
+    Der Vollzugriff des Superadmins ist unverlierbar — diese Spalte ist gesperrt. Scopes mit
+    „admin only"-Flag gibt es nur für Admin-Rollen, <code>settings:admin</code> nur für den Superadmin.
+    Änderungen werden ins Audit-Log geschrieben (<code>permission.changed</code>).
+  </p>
+</main>
+
+<script>
+function permMatrix() {
+  return {
+    roles: [], scopes: [], grants: {}, newInCode: [], orphans: [],
+    lastSaved: '', error: '',
+
+    async load() {
+      this.error = '';
+      const r = await HS.fetch('/api/v1/role-scopes');
+      const j = await r.json();
+      if (!r.ok) { this.error = j.error?.message || 'Laden fehlgeschlagen.'; return; }
+      const d = j.data;
+      this.roles = d.roles;
+      this.scopes = d.scopes;
+      this.grants = d.grants;
+      this.newInCode = d.new_in_code;
+      this.orphans = d.orphans;
+    },
+
+    isGranted(role, scope) {
+      return (this.grants[role] || []).includes(scope);
+    },
+    isLocked(role, scope) {
+      // Dieselben Regeln wie services/role_scopes.set_grant:
+      // Superadmin-Vollzugriff unverlierbar
+      if (role === 'superadmin') return true;
+      // settings:admin nur für den Superadmin (scopes.SUPERADMIN_ONLY)
+      if (scope === 'settings:admin') return true;
+      // admin_only-Scopes nie für Lehrkräfte
+      const sc = this.scopes.find(s => s.key === scope);
+      return role === 'teacher' && !!(sc && sc.admin_only);
+    },
+
+    async toggle(role, scope, granted) {
+      this.error = ''; this.lastSaved = '';
+      // Confirm bei Entzug aktiver Scopes — Counter erst nach PUT bekannt
+      const r = await HS.fetch('/api/v1/role-scopes', {
+        method: 'PUT',
+        json: { role, scope, granted },
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        this.error = j.error?.message || 'Speichern fehlgeschlagen.';
+        await this.load();   // Checkbox-State neu syncen
+        return;
+      }
+      const aff = j.data.affected_active_tokens;
+      if (!granted && aff > 0) {
+        if (!confirm(`Dieser Entzug betrifft ${aff} aktive(n) Token. Trotzdem speichern?`)) {
+          // Rollback im UI: wieder grant=true setzen
+          await HS.fetch('/api/v1/role-scopes', {
+            method: 'PUT', json: { role, scope, granted: true },
+          });
+          await this.load();
+          return;
+        }
+      }
+      this.lastSaved = `Gespeichert: ${role} ${granted ? '+' : '−'} ${scope}`;
+      setTimeout(() => { this.lastSaved = ''; }, 2500);
+      await this.load();
+    },
+
+    async removeOrphan(scope) {
+      if (!confirm(`Verwaisten Scope "${scope}" aus allen Rollen entfernen?`)) return;
+      const r = await HS.fetch(`/api/v1/role-scopes/orphans/${encodeURIComponent(scope)}`, {
+        method: 'DELETE',
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        this.error = j.error?.message || 'Entfernen fehlgeschlagen.';
+        return;
+      }
+      await this.load();
+    },
+  };
+}
+</script>
+{% endblock %}

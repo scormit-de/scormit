@@ -1,0 +1,32 @@
+# Variante B: Caddy als eigener Reverse Proxy vor Scormit, etwa auf einem
+# zweiten Host oder ohne docker-compose.caddy.yml. Anleitung:
+# docs/selfhosting/02-tls-und-proxy.md.
+#
+# Ersetzen:
+#   scormit.example.org   der Hostname der Instanz
+#   192.0.2.10:8000       Host und APP_PORT des Scormit-Stapels
+#
+# In der .env des Stapels: TRUSTED_PROXIES = die Adresse, unter der die App
+# diesen Caddy sieht (z. B. 192.0.2.20). Sonst erkennt die App kein https und
+# zählt Zugriffsgrenzen für alle gemeinsam.
+#
+# Caddy reicht den Host-Header unverändert weiter und setzt X-Forwarded-For
+# und X-Forwarded-Proto selbst.
+{
+	email admin@example.org
+}
+
+scormit.example.org {
+	# Die App setzt HSTS selbst, sobald sie die Anfrage als HTTPS erkennt; hier zur Sicherheit noch einmal.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Größte Anfrage: mindestens so groß wie die größte Grenze unter
+	# Admin → Einstellungen, Karte „Funktionen“ (Vorgaben: Video und Audio
+	# 100 MB, Konto-Sicherung 500 MB).
+	request_body {
+		max_size 600MB
+	}
+
+	# Eine Zeitgrenze für lange Uploads hat Caddy von sich aus nicht.
+	reverse_proxy 192.0.2.10:8000
+}

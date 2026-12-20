@@ -1,0 +1,43 @@
+#!/bin/sh
+# Attrappe für `docker` in den Tests von scripts/deploy.sh und scripts/backup.sh.
+# Zustand liegt in $FAKE_STATE (Verzeichnis): running_version, alembic, log.
+echo "docker $*" >> "$FAKE_STATE/log"
+[ "${1:-}" = compose ] || exit 0
+shift
+# Optionen von compose überspringen: -p <name> --env-file <datei> -f <datei>
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -p|--env-file|-f) shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+    esac
+done
+case "${1:-}" in
+    ps)
+        [ -f "$FAKE_STATE/db_running" ] && echo "db"
+        exit 0 ;;
+    exec)
+        case "$*" in
+            *pg_dump*)
+                [ -f "$FAKE_STATE/dump_fails" ] && exit 1
+                printf 'dump\n' | gzip; exit 0 ;;
+            *alembic_version*) cat "$FAKE_STATE/alembic" 2>/dev/null; exit 0 ;;
+        esac
+        exit 0 ;;
+    pull)
+        echo "pull ${SCORMIT_APP_IMAGE:-} ${SCORMIT_H5P_IMAGE:-} ${APP_TAG:-}" >> "$FAKE_STATE/pulls"
+        [ -f "$FAKE_STATE/pull_fails" ] && exit 1
+        exit 0 ;;
+    build)
+        echo "build ${APP_VERSION:-}" >> "$FAKE_STATE/builds"
+        exit 0 ;;
+    up)
+        v=${APP_VERSION:-}
+        echo "${v#v}" > "$FAKE_STATE/running_version"
+        # Migration simulieren, wenn für diese Version gewünscht.
+        if [ -f "$FAKE_STATE/migrate_on" ] && [ "$(cat "$FAKE_STATE/migrate_on")" = "${v#v}" ]; then
+            echo "rev-after-${v#v}" > "$FAKE_STATE/alembic"
+        fi
+        exit 0 ;;
+esac
+exit 0
