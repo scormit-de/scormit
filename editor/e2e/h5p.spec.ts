@@ -21,9 +21,9 @@ test.afterEach(async ({ context }) => {
   for (const p of context.pages()) await p.close({ runBeforeUnload: false });
 });
 
-async function api(ctx: APIRequestContext, method: string, path: string, data?: unknown, multipart?: Record<string, unknown>) {
+async function api(ctx: APIRequestContext, method: string, path: string, data?: unknown, multipart?: Record<string, unknown>, timeout?: number) {
   const csrf = (await ctx.storageState()).cookies.find((c) => c.name === 'csrftoken')?.value ?? '';
-  const res = await ctx.fetch(`/api/v1${path}`, { method, data, multipart: multipart as never, headers: { 'X-CSRF-Token': csrf } });
+  const res = await ctx.fetch(`/api/v1${path}`, { method, data, multipart: multipart as never, headers: { 'X-CSRF-Token': csrf }, timeout });
   const body = res.status() === 204 ? null : await res.json();
   return { status: res.status(), body };
 }
@@ -81,7 +81,8 @@ test.beforeAll(async ({ browser }) => {
   }
   const installed = new Set(present.contentTypes.filter((t: { installed: string | null }) => t.installed).map((t: { machineName: string }) => t.machineName));
   for (const t of TYPES.filter((x) => !installed.has(x))) {
-    const r = await api(ctx.request, 'POST', `/admin/h5p/libraries/${t}/install`);
+    // Lädt vom H5P-Hub; das dauert je nach Netz deutlich länger als die üblichen 15 s.
+    const r = await api(ctx.request, 'POST', `/admin/h5p/libraries/${t}/install`, undefined, undefined, 120_000);
     if (r.status !== 200) throw new Error(`Installieren ${t}: ${r.status} ${JSON.stringify(r.body)}`);
   }
   const types = await ok(ctx.request, 'GET', '/h5p/types');

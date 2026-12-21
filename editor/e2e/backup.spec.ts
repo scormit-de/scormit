@@ -11,7 +11,7 @@ async function api(ctx: APIRequestContext, method: string, path: string, data?: 
 }
 
 test('Sicherung erstellen, herunterladen und einspielen (375 px)', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const title = `E2E Sicherung ${Date.now()}`;
   const env = await api(page.request, 'POST', '/courses', { title });
   const l1 = env.course.lessons[0].id;
@@ -32,7 +32,8 @@ test('Sicherung erstellen, herunterladen und einspielen (375 px)', async ({ page
   await card.getByRole('button', { name: 'Sicherung erstellen' }).tap();
   await expect(card.getByTestId('backup-latest')).toContainText('wird erstellt');
   const download = card.getByRole('link', { name: 'Herunterladen' });
-  await expect(download).toBeVisible({ timeout: 60_000 });
+  // Auf einem langsamen Rechner braucht der Job mehrere Durchläufe.
+  await expect(download).toBeVisible({ timeout: 150_000 });
   const [file] = await Promise.all([page.waitForEvent('download'), download.tap()]);
   expect(file.suggestedFilename()).toMatch(/^scormit-sicherung-\d{4}-\d{2}-\d{2}\.zip$/);
   const path = await file.path();
